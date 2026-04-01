@@ -15,11 +15,29 @@ pub struct App {
     pub plants: Vec<Plant>,
     pub decorations: Vec<Decoration>,
     pub food: Vec<Food>,
+    pub plankton: Vec<Plankton>,
+    pub pops: Vec<Pop>,
     pub paused: bool,
     pub tick: u64,
     pub bubble_generator: bool,
     pub wave_offset: usize,
     pub theme_idx: usize,
+    pub clock_24h: bool,
+}
+
+/// Tiny ambient particle drifting through the water
+pub struct Plankton {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub ch: char,
+}
+
+/// Brief splash when a bubble pops at the surface
+pub struct Pop {
+    pub x: u16,
+    pub ttl: u8, // frames remaining
 }
 
 impl App {
@@ -54,6 +72,11 @@ impl App {
             });
         }
 
+        let plankton_count = (width as usize / 6).clamp(5, 30);
+        let plankton: Vec<Plankton> = (0..plankton_count)
+            .map(|_| Plankton::new_random(width, height, &mut rng))
+            .collect();
+
         Self {
             width,
             height,
@@ -62,11 +85,14 @@ impl App {
             plants,
             decorations,
             food: Vec::new(),
+            plankton,
+            pops: Vec::new(),
             paused: false,
             tick: 0,
             bubble_generator: true,
             wave_offset: 0,
             theme_idx: 0,
+            clock_24h: true,
         }
     }
 
@@ -83,11 +109,24 @@ impl App {
             fish.update(self.width, self.height, &mut rng);
         }
 
-        // Update bubbles
+        // Update bubbles — collect pops for ones about to hit the surface
         for bubble in &mut self.bubbles {
             bubble.update();
         }
-        self.bubbles.retain(|b| !b.is_off_screen());
+        self.bubbles.retain(|b| {
+            if b.is_off_screen() {
+                // Spawn a pop splash (only for non-tiny bubbles)
+                if !matches!(b.size, crate::bubble::BubbleSize::Tiny) {
+                    self.pops.push(Pop {
+                        x: b.x.round() as u16,
+                        ttl: 3,
+                    });
+                }
+                false
+            } else {
+                true
+            }
+        });
 
         // Spawn new bubbles from bottom
         if self.bubble_generator && rng.gen_bool(0.15) && self.bubbles.len() < 60 {
@@ -132,6 +171,17 @@ impl App {
 
         // Animate wave
         self.wave_offset = (self.tick as usize / 3) % 8;
+
+        // Update plankton
+        for p in &mut self.plankton {
+            p.update(self.width, self.height);
+        }
+
+        // Tick down pop animations
+        for pop in &mut self.pops {
+            pop.ttl = pop.ttl.saturating_sub(1);
+        }
+        self.pops.retain(|p| p.ttl > 0);
     }
 
     pub fn add_fish(&mut self) {
@@ -160,6 +210,10 @@ impl App {
         self.paused = !self.paused;
     }
 
+    pub fn toggle_clock(&mut self) {
+        self.clock_24h = !self.clock_24h;
+    }
+
     pub fn cycle_theme(&mut self) {
         self.theme_idx = (self.theme_idx + 1) % THEMES.len();
     }
@@ -170,6 +224,36 @@ impl App {
         for fish in &mut self.fish {
             fish.x = fish.x.min(width.saturating_sub(3) as f32).max(0.0);
             fish.y = fish.y.clamp(1.0, height.saturating_sub(3) as f32);
+        }
+    }
+}
+
+impl Plankton {
+    fn new_random(width: u16, height: u16, rng: &mut impl Rng) -> Self {
+        let chars = ['·', '∙', '.', '˙'];
+        Self {
+            x: rng.gen_range(0.0..width as f32),
+            y: rng.gen_range(1.0..height.saturating_sub(2) as f32),
+            vx: rng.gen_range(-0.03..0.03),
+            vy: rng.gen_range(-0.02..0.02),
+            ch: chars[rng.gen_range(0..chars.len())],
+        }
+    }
+
+    fn update(&mut self, width: u16, height: u16) {
+        self.x += self.vx;
+        self.y += self.vy;
+
+        // Wrap around
+        if self.x < 0.0 {
+            self.x = width as f32 - 1.0;
+        } else if self.x >= width as f32 {
+            self.x = 0.0;
+        }
+        if self.y < 1.0 {
+            self.y = height.saturating_sub(3) as f32;
+        } else if self.y >= height.saturating_sub(2) as f32 {
+            self.y = 1.0;
         }
     }
 }

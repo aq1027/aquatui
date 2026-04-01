@@ -215,6 +215,20 @@ pub fn render(frame: &mut Frame, app: &App) {
         }
     }
 
+    // 7b. Ambient plankton particles
+    for p in &app.plankton {
+        let px = p.x.round() as u16;
+        let py = p.y.round() as u16;
+        if py > 0
+            && py < tank_height.saturating_sub(1)
+            && px < width
+            && let Some(cell) = buf.cell_mut(Position::new(px, py))
+        {
+            cell.set_char(p.ch);
+            cell.set_fg(Color::Rgb(80, 110, 140));
+        }
+    }
+
     // 8. Surface waves (top row) — two-tone wave with slow drift
     {
         let wave_a: Vec<char> = "~≈~≈~≈~≈".chars().collect();
@@ -229,6 +243,17 @@ pub fn render(frame: &mut Frame, app: &App) {
                 cell.set_fg(Color::Rgb(theme.wave_fg.0, theme.wave_fg.1, theme.wave_fg.2));
                 cell.set_bg(Color::Rgb(theme.wave_bg.0, theme.wave_bg.1, theme.wave_bg.2));
             }
+        }
+    }
+
+    // 8b. Bubble pop splashes on the wave row
+    for pop in &app.pops {
+        let ch = if pop.ttl >= 2 { '*' } else { '·' };
+        if pop.x < width
+            && let Some(cell) = buf.cell_mut(Position::new(pop.x, 0))
+        {
+            cell.set_char(ch);
+            cell.set_fg(Color::Rgb(255, 255, 255));
         }
     }
 
@@ -248,18 +273,25 @@ pub fn render(frame: &mut Frame, app: &App) {
         let bubble_state = if app.bubble_generator { "on" } else { "off" };
         let pause_state = if app.paused { " [PAUSED]" } else { "" };
 
+        let now = chrono::Local::now();
+        let clock = if app.clock_24h {
+            now.format("%H:%M").to_string()
+        } else {
+            now.format("%I:%M %p").to_string()
+        };
+
         let left = format!(
             " \u{1F41F} {fish_count}  \u{25CB} bubbles:{bubble_state}  {}{pause_state}",
             theme.name
         );
-        let right = "q:quit +/-:fish f:feed b:bub p:pause t:theme ";
+        let right = format!("{clock}  q:quit +/-:fish f:feed b:bub p:pause t:theme c:clock ");
 
         let left_style = Style::default().fg(Color::Rgb(140, 160, 180)).bg(status_bg);
         let right_style = Style::default().fg(Color::Rgb(90, 100, 115)).bg(status_bg);
 
         buf.set_string(0, y, &left, left_style);
         let rx = width.saturating_sub(right.len() as u16);
-        buf.set_string(rx, y, right, right_style);
+        buf.set_string(rx, y, &right, right_style);
     }
 }
 

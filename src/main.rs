@@ -51,6 +51,7 @@ fn run(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     KeyCode::Char('b') => app.toggle_bubbles(),
                     KeyCode::Char('p') => app.toggle_pause(),
                     KeyCode::Char('t') => app.cycle_theme(),
+                    KeyCode::Char('c') => app.toggle_clock(),
                     _ => {}
                 },
                 Event::Resize(w, h) => app.resize(w, h),
