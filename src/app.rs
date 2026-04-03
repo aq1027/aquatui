@@ -104,9 +104,9 @@ impl App {
         self.tick += 1;
         let mut rng = rand::thread_rng();
 
-        // Update fish
+        // Update fish (pass food so they can steer toward it)
         for fish in &mut self.fish {
-            fish.update(self.width, self.height, &mut rng);
+            fish.update(self.width, self.height, &self.food, &mut rng);
         }
 
         // Update bubbles — collect pops for ones about to hit the surface
@@ -155,7 +155,7 @@ impl App {
             food.update();
         }
 
-        // Fish eat nearby food + despawn food that reached sand
+        // Fish eat food on contact + despawn food that reached sand
         let sand_y = self.height.saturating_sub(1) as f32;
         let fish = &self.fish;
         self.food.retain(|f| {
@@ -165,7 +165,7 @@ impl App {
             !fish.iter().any(|fsh| {
                 let dx = (fsh.x - f.x).abs();
                 let dy = (fsh.y - f.y).abs();
-                dx < 3.0 && dy < 1.5
+                dx < 2.0 && dy < 1.2
             })
         });
 
