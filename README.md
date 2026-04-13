@@ -1,0 +1,92 @@
+# 🐠 AquaTUI
+
+A relaxing virtual aquarium for your terminal — or your browser. Watch fish swim, bubbles rise, and seaweed sway. Perfect for leaving on a screen for some ambient zen.
+
+![Rust](https://img.shields.io/badge/Rust-000000?style=flat&logo=rust)
+
+## Try It Now
+
+**Browser:** [**aquatui on GitHub Pages**](https://aq1027.github.io/aquatui/) — no install needed.
+
+**Terminal:** see install instructions below.
+
+## Features
+
+- 7 species of fish with unique ASCII art animations (tiny, standard, fancy, puffer, angelfish, jellyfish, crab)
+- Food-seeking AI — fish chase food when you drop it
+- Animated seaweed, coral, and decorations (castle, rocks, treasure chest)
+- Rising bubbles with pop splashes at the surface
+- Drifting plankton and caustic light rays on the sand
+- 5 color themes: Sunlit, Midnight, Tropical, Kelp Forest, Coral Reef
+- Built-in clock (12h/24h toggle)
+- Runs in the terminal **or** the browser from the same codebase
+
+## Controls
+
+| Key | Action |
+|-----|--------|
+| `+` / `=` | Add a fish |
+| `-` | Remove a fish |
+| `f` | Drop food |
+| `b` | Toggle bubble generator |
+| `p` | Pause / resume |
+| `t` | Cycle through themes |
+| `c` | Toggle 12h / 24h clock |
+| `q` / `Esc` | Quit *(terminal only)* |
+
+## Themes
+
+| Theme | Vibe |
+|-------|------|
+| **Sunlit** | Bright aqua surface, deep navy, light rays |
+| **Midnight** | Dark blues/purples, bioluminescent |
+| **Tropical** | Warm turquoise/emerald, saturated |
+| **Kelp Forest** | Green murky water, moody |
+| **Coral Reef** | Warm blue with pink/purple tints |
+
+Press `t` to cycle through them.
+
+## Install & Run
+
+### Terminal (TUI)
+
+Requires [Rust](https://rustup.rs/) (nightly, for edition 2024).
+
+```bash
+git clone https://github.com/aq1027/aquatui.git
+cd aquatui
+cargo build --release
+./target/release/aquatui
+```
+
+Resize your terminal window to change the tank size.
+
+### Browser (WASM)
+
+Requires [Rust](https://rustup.rs/) + [trunk](https://trunkrs.dev/).
+
+```bash
+# One-time setup
+rustup target add wasm32-unknown-unknown
+cargo install --locked trunk
+
+# Clone and serve
+git clone https://github.com/aq1027/aquatui.git
+cd aquatui
+trunk serve
+```
+
+Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) in your browser. Click the page first so it captures keyboard input.
+
+## How It Works
+
+The project uses Cargo **features** to build for two targets from one codebase:
+
+| Feature | Default | What it builds |
+|---------|---------|----------------|
+| `tui` | Yes | Terminal app via `ratatui` + `crossterm` |
+| `web` | No | Browser app via `ratzilla` (WASM) |
+
+- `cargo build` / `cargo run` uses the `tui` feature by default.
+- `trunk serve` / `trunk build` reads `Trunk.toml` which activates the `web` feature instead.
+- All game logic, rendering, sprites, and themes are shared — only the entry point differs.

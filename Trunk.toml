@@ -1,0 +1,3 @@
+[build]
+no_default_features = true
+features = ["web"]

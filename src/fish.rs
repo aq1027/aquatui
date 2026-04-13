@@ -1,5 +1,5 @@
 use rand::Rng;
-use ratatui::style::Color;
+use crate::compat::style::Color;
 
 use crate::sprites::SPECIES;
 

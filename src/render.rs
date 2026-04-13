@@ -1,6 +1,6 @@
-use ratatui::Frame;
-use ratatui::layout::Position;
-use ratatui::style::{Color, Style};
+use crate::compat::Frame;
+use crate::compat::layout::Position;
+use crate::compat::style::{Color, Style};
 
 use crate::app::App;
 use crate::theme::THEMES;
@@ -284,7 +284,11 @@ pub fn render(frame: &mut Frame, app: &App) {
             " \u{1F41F} {fish_count}  \u{25CB} bubbles:{bubble_state}  {}{pause_state}",
             theme.name
         );
+
+        #[cfg(feature = "tui")]
         let right = format!("{clock}  q:quit +/-:fish f:feed b:bub p:pause t:theme c:clock ");
+        #[cfg(feature = "web")]
+        let right = format!("{clock}  +/-:fish f:feed b:bub p:pause t:theme c:clock ");
 
         let left_style = Style::default().fg(Color::Rgb(140, 160, 180)).bg(status_bg);
         let right_style = Style::default().fg(Color::Rgb(90, 100, 115)).bg(status_bg);

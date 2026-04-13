@@ -1,4 +1,4 @@
-use ratatui::style::Color;
+use crate::compat::style::Color;
 
 pub struct FishSpecies {
     pub _name: &'static str,
