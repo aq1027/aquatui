@@ -219,11 +219,77 @@ impl App {
     }
 
     pub fn resize(&mut self, width: u16, height: u16) {
+        let old_w = self.width as f32;
+        let old_h = self.height as f32;
+        let new_w = width as f32;
+        let new_h = height as f32;
+
         self.width = width;
         self.height = height;
+
+        // Scale fish positions proportionally
         for fish in &mut self.fish {
-            fish.x = fish.x.min(width.saturating_sub(3) as f32).max(0.0);
-            fish.y = fish.y.clamp(1.0, height.saturating_sub(3) as f32);
+            if old_w > 0.0 {
+                fish.x = (fish.x / old_w * new_w).clamp(0.0, (width.saturating_sub(3) as f32).max(0.0));
+            }
+            if old_h > 0.0 {
+                fish.y = (fish.y / old_h * new_h).clamp(1.0, (height.saturating_sub(3) as f32).max(1.0));
+            }
+        }
+
+        // Scale bubble positions
+        for bubble in &mut self.bubbles {
+            if old_w > 0.0 {
+                bubble.x = (bubble.x / old_w * new_w).clamp(0.0, new_w - 1.0);
+            }
+            if old_h > 0.0 {
+                bubble.y = (bubble.y / old_h * new_h).max(0.0);
+            }
+        }
+
+        // Scale food positions
+        for food in &mut self.food {
+            if old_w > 0.0 {
+                food.x = (food.x / old_w * new_w).clamp(1.0, (new_w - 1.0).max(1.0));
+            }
+            if old_h > 0.0 {
+                food.y = (food.y / old_h * new_h).clamp(1.0, (new_h - 2.0).max(1.0));
+            }
+        }
+
+        // Scale plankton positions
+        for p in &mut self.plankton {
+            if old_w > 0.0 {
+                p.x = (p.x / old_w * new_w).clamp(0.0, new_w - 1.0);
+            }
+            if old_h > 0.0 {
+                p.y = (p.y / old_h * new_h).clamp(1.0, (new_h - 2.0).max(1.0));
+            }
+        }
+
+        // Rebuild decorations for new width
+        let mut decorations = Vec::new();
+        if width > 20 {
+            decorations.push(Decoration { x: width / 5, kind: DecorationKind::Rock });
+        }
+        if width > 40 {
+            decorations.push(Decoration { x: width * 3 / 4, kind: DecorationKind::Castle });
+        }
+        if width > 60 {
+            decorations.push(Decoration { x: width / 2, kind: DecorationKind::Chest });
+        }
+        self.decorations = decorations;
+
+        // Scale plant x positions proportionally
+        for plant in &mut self.plants {
+            if old_w > 0.0 {
+                plant.x = ((plant.x as f32 / old_w * new_w) as u16).clamp(1, width.saturating_sub(2).max(1));
+            }
+        }
+
+        // Clamp pop positions
+        for pop in &mut self.pops {
+            pop.x = pop.x.min(width.saturating_sub(1));
         }
     }
 }

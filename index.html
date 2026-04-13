@@ -17,5 +17,14 @@
         }
     </style>
 </head>
-<body></body>
+<body>
+<script>
+    // Reload on window resize so the WASM app reinitializes at native resolution.
+    let resizeTimer;
+    window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => location.reload(), 250);
+    });
+</script>
+</body>
 </html>
