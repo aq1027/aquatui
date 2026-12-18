@@ -21,6 +21,16 @@ A relaxing virtual aquarium for your terminal — or your browser. Watch fish sw
 - Built-in clock (12h/24h toggle)
 - Runs in the terminal **or** the browser from the same codebase
 
+## Views
+
+Press `v` to cycle through **Diorama** (a lit glass aquarium on a wooden desk),
+**Glass** (just the tank and its rim), and **Immersive** (edge-to-edge water).
+Press `h` to hide or restore the status bar. The water theme works in every view.
+
+Diorama is the default at 60×18 cells or larger. Smaller screens fall back to
+Glass at 32×12 or larger, then Immersive. The terminal restores your selected
+view when there is room again.
+
 ## Controls
 
 | Key | Action |
@@ -31,6 +41,8 @@ A relaxing virtual aquarium for your terminal — or your browser. Watch fish sw
 | `b` | Toggle bubble generator |
 | `p` | Pause / resume |
 | `t` | Cycle through themes |
+| `v` | Cycle aquarium views |
+| `h` | Hide / show the status bar |
 | `c` | Toggle 12h / 24h clock |
 | `q` / `Esc` | Quit *(terminal only)* |
 

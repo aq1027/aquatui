@@ -40,13 +40,13 @@ impl Fish {
         let color = species.colors[rng.gen_range(0..species.colors.len())];
         let max_x = (tank_width.saturating_sub(species.width) as f32).max(1.0);
         let min_y = 2.0f32; // leave room below surface
-        let max_y = (tank_height.saturating_sub(2).saturating_sub(species.height) as f32).max(min_y + 1.0);
+        let max_y = (tank_height.saturating_sub(1).saturating_sub(species.height) as f32).max(min_y);
 
         // Crabs hug the bottom
         let y = if species._name == "Crab" {
             max_y
         } else {
-            rng.gen_range(min_y..max_y)
+            rng.gen_range(min_y..=max_y)
         };
 
         Self {
@@ -116,7 +116,7 @@ impl Fish {
         }
 
         let min_y = 2.0f32;
-        let max_y = (tank_height.saturating_sub(2).saturating_sub(species.height) as f32).max(min_y);
+        let max_y = (tank_height.saturating_sub(1).saturating_sub(species.height) as f32).max(min_y);
 
         if self.x <= 0.0 {
             self.x = 0.0;

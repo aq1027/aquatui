@@ -6,6 +6,7 @@ mod fish;
 mod food;
 mod plant;
 mod render;
+mod scene;
 mod sprites;
 mod theme;
 
@@ -41,7 +42,7 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
     let mut last_tick = Instant::now();
 
     loop {
-        terminal.draw(|frame| render(frame, &app))?;
+        terminal.draw(|frame| render(frame, &mut app))?;
 
         let timeout = tick_rate.saturating_sub(last_tick.elapsed());
         if event::poll(timeout)? {
@@ -55,9 +56,10 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     KeyCode::Char('p') => app.toggle_pause(),
                     KeyCode::Char('t') => app.cycle_theme(),
                     KeyCode::Char('c') => app.toggle_clock(),
+                    KeyCode::Char('v') => app.cycle_view(),
+                    KeyCode::Char('h') => app.hud = !app.hud,
                     _ => {}
                 },
-                Event::Resize(w, h) => app.resize(w, h),
                 _ => {}
             }
         }
@@ -98,6 +100,8 @@ fn main() -> io::Result<()> {
                     KeyCode::Char('p') => app.toggle_pause(),
                     KeyCode::Char('t') => app.cycle_theme(),
                     KeyCode::Char('c') => app.toggle_clock(),
+                    KeyCode::Char('v') => app.cycle_view(),
+                    KeyCode::Char('h') => app.hud = !app.hud,
                     _ => {}
                 }
             }
@@ -108,10 +112,6 @@ fn main() -> io::Result<()> {
         let area = frame.area();
         let mut app_ref = app.borrow_mut();
         let app = app_ref.get_or_insert_with(|| App::new(area.width, area.height));
-
-        if app.width != area.width || app.height != area.height {
-            app.resize(area.width, area.height);
-        }
 
         {
             let mut count = frame_count.borrow_mut();

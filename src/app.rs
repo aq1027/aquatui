@@ -5,9 +5,14 @@ use crate::decoration::{Decoration, DecorationKind};
 use crate::fish::Fish;
 use crate::food::Food;
 use crate::plant::Plant;
+use crate::scene::{Scene, View};
 use crate::theme::THEMES;
 
 pub struct App {
+    preferred_view: View,
+    visible_view: View,
+    pub hud: bool,
+    // Simulation dimensions exclude the room, glass and HUD.
     pub width: u16,
     pub height: u16,
     pub fish: Vec<Fish>,
@@ -41,7 +46,13 @@ pub struct Pop {
 }
 
 impl App {
-    pub fn new(width: u16, height: u16) -> Self {
+    pub fn new(screen_width: u16, screen_height: u16) -> Self {
+        let preferred_view = View::default();
+        let hud = true;
+        let scene = Scene::new(screen_width, screen_height, preferred_view, hud);
+        let water = scene.water;
+        let width = water.width.max(15);
+        let height = water.height.max(6);
         let mut rng = rand::thread_rng();
 
         let fish_count = (width as usize / 8).clamp(3, 15);
@@ -78,6 +89,9 @@ impl App {
             .collect();
 
         Self {
+            preferred_view,
+            visible_view: scene.view,
+            hud,
             width,
             height,
             fish,
@@ -214,11 +228,29 @@ impl App {
         self.clock_24h = !self.clock_24h;
     }
 
+    pub fn cycle_view(&mut self) {
+        self.preferred_view = match self.visible_view {
+            View::Diorama => View::Glass,
+            View::Glass => View::Immersive,
+            View::Immersive => View::Diorama,
+        };
+    }
+
     pub fn cycle_theme(&mut self) {
         self.theme_idx = (self.theme_idx + 1) % THEMES.len();
     }
 
-    pub fn resize(&mut self, width: u16, height: u16) {
+    pub fn fit_scene(&mut self, width: u16, height: u16) -> Scene {
+        let scene = Scene::new(width, height, self.preferred_view, self.hud);
+        self.visible_view = scene.view;
+        let water = scene.water;
+        if water.width >= 15 && water.height >= 6 && (self.width, self.height) != (water.width, water.height) {
+            self.resize(water.width, water.height);
+        }
+        scene
+    }
+
+    fn resize(&mut self, width: u16, height: u16) {
         let old_w = self.width as f32;
         let old_h = self.height as f32;
         let new_w = width as f32;
@@ -229,12 +261,15 @@ impl App {
 
         // Scale fish positions proportionally
         for fish in &mut self.fish {
-            if old_w > 0.0 {
-                fish.x = (fish.x / old_w * new_w).clamp(0.0, (width.saturating_sub(3) as f32).max(0.0));
-            }
-            if old_h > 0.0 {
-                fish.y = (fish.y / old_h * new_h).clamp(1.0, (height.saturating_sub(3) as f32).max(1.0));
-            }
+            let species = &crate::sprites::SPECIES[fish.species_idx];
+            let max_x = width.saturating_sub(species.width) as f32;
+            let floor = (height - 1 - species.height) as f32;
+            fish.x = (fish.x / old_w * new_w).clamp(0.0, max_x);
+            fish.y = if species._name == "Crab" {
+                floor
+            } else {
+                (fish.y / old_h * new_h).clamp(2.0, floor)
+            };
         }
 
         // Scale bubble positions
@@ -283,7 +318,7 @@ impl App {
         // Scale plant x positions proportionally
         for plant in &mut self.plants {
             if old_w > 0.0 {
-                plant.x = ((plant.x as f32 / old_w * new_w) as u16).clamp(1, width.saturating_sub(2).max(1));
+                plant.x = ((plant.x as f32 / old_w * new_w).round() as u16).clamp(1, width.saturating_sub(2).max(1));
             }
         }
 
@@ -299,7 +334,7 @@ impl Plankton {
         let chars = ['·', '∙', '.', '˙'];
         Self {
             x: rng.gen_range(0.0..width as f32),
-            y: rng.gen_range(1.0..height.saturating_sub(2) as f32),
+            y: rng.gen_range(1.0..height.saturating_sub(1) as f32),
             vx: rng.gen_range(-0.03..0.03),
             vy: rng.gen_range(-0.02..0.02),
             ch: chars[rng.gen_range(0..chars.len())],
@@ -317,8 +352,8 @@ impl Plankton {
             self.x = 0.0;
         }
         if self.y < 1.0 {
-            self.y = height.saturating_sub(3) as f32;
-        } else if self.y >= height.saturating_sub(2) as f32 {
+            self.y = height.saturating_sub(2) as f32;
+        } else if self.y >= height.saturating_sub(1) as f32 {
             self.y = 1.0;
         }
     }

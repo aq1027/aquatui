@@ -1,25 +1,29 @@
 use crate::compat::Frame;
-use crate::compat::layout::Position;
+use crate::compat::buffer::Buffer;
+use crate::compat::layout::{Position, Rect};
 use crate::compat::style::{Color, Style};
 
 use crate::app::App;
 use crate::theme::THEMES;
 
-pub fn render(frame: &mut Frame, app: &App) {
+pub fn render(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
+    let scene = app.fit_scene(area.width, area.height);
     let buf = frame.buffer_mut();
-    let width = area.width;
-    let height = area.height;
+    let water = scene.water;
+    let width = water.width;
+    let tank_height = water.height;
 
-    if height < 5 || width < 15 {
-        buf.set_string(0, 0, "Too small!", Style::default().fg(Color::Red));
+    if width < 15 || tank_height < 6 {
+        if area.width > 0 && area.height > 0 {
+            buf.set_string(0, 0, "Too small!", Style::default().fg(Color::Red));
+        }
         return;
     }
 
     let theme = &THEMES[app.theme_idx];
-
-    // Reserve last row for status bar
-    let tank_height = height - 1;
+    scene.draw_surround(buf, theme);
+    let pos = |x, y| Position::new(water.x + x, water.y + y);
 
     // 1. Background gradient using theme stops
     for y in 0..tank_height {
@@ -65,7 +69,22 @@ pub fn render(frame: &mut Frame, app: &App) {
                 fb = (fb as f32 + strength * 0.8).min(255.0) as u8;
             }
 
-            if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+            // Short diagonal glints on the glass, shaded behind every glyph.
+            if scene.view != crate::scene::View::Immersive && t < 0.38 {
+                let diagonal = x as u32 + 2 * y as u32;
+                let d = diagonal as i32 - (width / 6) as i32;
+                let boost = match d {
+                    0..=2 => 23,
+                    5 => 12,
+                    _ => 0,
+                };
+                let glint = (boost as f32 * (1.0 - t / 0.38)) as u8;
+                fr = fr.saturating_add(glint);
+                fg = fg.saturating_add(glint);
+                fb = fb.saturating_add(glint);
+            }
+
+            if let Some(cell) = buf.cell_mut(pos(x, y)) {
                 cell.set_char(' ');
                 cell.set_bg(Color::Rgb(fr, fg, fb));
             }
@@ -93,7 +112,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
             let ch = sand_pattern[x as usize % sand_pattern.len()];
             let fg = sand_colors[x as usize % sand_colors.len()];
-            if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+            if let Some(cell) = buf.cell_mut(pos(x, y)) {
                 cell.set_char(ch);
                 cell.set_fg(fg);
                 cell.set_bg(sand_bg);
@@ -106,7 +125,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             for x in 0..width {
                 let c = caustic_brightness(x, app.tick, 1);
                 if c > 0.6
-                    && let Some(cell) = buf.cell_mut(Position::new(x, y2))
+                    && let Some(cell) = buf.cell_mut(pos(x, y2))
                 {
                     let boost = ((c - 0.6) * 40.0) as u8;
                     let bg = Color::Rgb(
@@ -135,7 +154,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             for (i, line) in art.iter().enumerate() {
                 let y = sand_y.saturating_sub(deco_h).saturating_add(i as u16);
                 if y > 0 && y < sand_y {
-                    buf.set_string(deco.x, y, *line, style);
+                    draw_sprite_line(buf, water, deco.x, y, line, style);
                 }
             }
         }
@@ -152,7 +171,7 @@ pub fn render(frame: &mut Frame, app: &App) {
                     // Lighter green at the tips (higher h)
                     let tip_t = h as f32 / plant.height.max(1) as f32;
                     let fg = Color::Rgb(lerp(25, 70, tip_t), lerp(120, 200, tip_t), lerp(25, 50, tip_t));
-                    if let Some(cell) = buf.cell_mut(Position::new(plant.x, y)) {
+                    if let Some(cell) = buf.cell_mut(pos(plant.x, y)) {
                         cell.set_char(ch);
                         cell.set_fg(fg);
                     }
@@ -175,7 +194,7 @@ pub fn render(frame: &mut Frame, app: &App) {
             for (dy, line) in lines.iter().enumerate() {
                 let draw_y = fy + dy as u16;
                 if draw_y > 0 && draw_y < tank_height.saturating_sub(1) && fx < width {
-                    buf.set_string(fx, draw_y, *line, style);
+                    draw_sprite_line(buf, water, fx, draw_y, line, style);
                 }
             }
         }
@@ -188,7 +207,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         if by > 0
             && by < tank_height.saturating_sub(1)
             && bx < width
-            && let Some(cell) = buf.cell_mut(Position::new(bx, by))
+            && let Some(cell) = buf.cell_mut(pos(bx, by))
         {
             let brightness = match bubble.size {
                 crate::bubble::BubbleSize::Tiny => Color::Rgb(140, 170, 200),
@@ -208,7 +227,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         if fy > 0
             && fy < tank_height.saturating_sub(1)
             && fx < width
-            && let Some(cell) = buf.cell_mut(Position::new(fx, fy))
+            && let Some(cell) = buf.cell_mut(pos(fx, fy))
         {
             cell.set_char('·');
             cell.set_fg(Color::Rgb(220, 170, 60));
@@ -222,7 +241,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         if py > 0
             && py < tank_height.saturating_sub(1)
             && px < width
-            && let Some(cell) = buf.cell_mut(Position::new(px, py))
+            && let Some(cell) = buf.cell_mut(pos(px, py))
         {
             cell.set_char(p.ch);
             cell.set_fg(Color::Rgb(80, 110, 140));
@@ -238,7 +257,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         for x in 0..width {
             let idx = (x as usize + app.wave_offset) % wave.len();
             let ch = wave[idx];
-            if let Some(cell) = buf.cell_mut(Position::new(x, 0)) {
+            if let Some(cell) = buf.cell_mut(pos(x, 0)) {
                 cell.set_char(ch);
                 cell.set_fg(Color::Rgb(theme.wave_fg.0, theme.wave_fg.1, theme.wave_fg.2));
                 cell.set_bg(Color::Rgb(theme.wave_bg.0, theme.wave_bg.1, theme.wave_bg.2));
@@ -250,52 +269,71 @@ pub fn render(frame: &mut Frame, app: &App) {
     for pop in &app.pops {
         let ch = if pop.ttl >= 2 { '*' } else { '·' };
         if pop.x < width
-            && let Some(cell) = buf.cell_mut(Position::new(pop.x, 0))
+            && let Some(cell) = buf.cell_mut(pos(pop.x, 0))
         {
             cell.set_char(ch);
             cell.set_fg(Color::Rgb(255, 255, 255));
         }
     }
 
-    // 9. Status bar (bottom row)
-    {
-        let y = height - 1;
-        let status_bg = Color::Rgb(theme.status_bg.0, theme.status_bg.1, theme.status_bg.2);
-        // Clear the row
-        for x in 0..width {
-            if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
-                cell.set_char(' ');
-                cell.set_bg(status_bg);
-            }
+    if scene.hud {
+        draw_status(buf, area, app);
+    }
+}
+
+// All current sprite glyphs occupy one cell. Padding must leave earlier layers intact.
+fn draw_sprite_line(buf: &mut Buffer, water: Rect, x: u16, y: u16, line: &str, style: Style) {
+    for (dx, ch) in line.chars().take(water.width.saturating_sub(x) as usize).enumerate() {
+        if ch != ' ' {
+            buf[(water.x + x + dx as u16, water.y + y)]
+                .set_char(ch)
+                .set_style(style);
         }
+    }
+}
 
-        let fish_count = app.fish.len();
-        let bubble_state = if app.bubble_generator { "on" } else { "off" };
-        let pause_state = if app.paused { " [PAUSED]" } else { "" };
+fn draw_status(buf: &mut Buffer, area: Rect, app: &App) {
+    let theme = &THEMES[app.theme_idx];
+    let y = area.bottom() - 1;
+    let bg = Color::Rgb(theme.status_bg.0, theme.status_bg.1, theme.status_bg.2);
+    for x in 0..area.width {
+        buf[(x, y)].set_bg(bg);
+    }
 
-        let now = chrono::Local::now();
-        let clock = if app.clock_24h {
-            now.format("%H:%M").to_string()
-        } else {
-            now.format("%I:%M %p").to_string()
-        };
-
-        let left = format!(
-            " \u{1F41F} {fish_count}  \u{25CB} bubbles:{bubble_state}  {}{pause_state}",
-            theme.name
+    let now = chrono::Local::now();
+    let clock = now.format(if app.clock_24h { "%H:%M" } else { "%I:%M %p" }).to_string();
+    let pause = if app.paused { "PAUSED " } else { "" };
+    let bubbles = if app.bubble_generator { "on" } else { "off" };
+    let mut left = format!(" {pause}{} fish", app.fish.len());
+    let mut right = format!("{clock} ");
+    let width = area.width as usize;
+    // Use ASCII so byte counts also give the rendered width on both backends.
+    if left.len() + right.len() + 1 > width {
+        right.clear();
+    }
+    for label in [format!("  {}", theme.name), format!("  bubbles:{bubbles}")] {
+        if left.len() + label.len() + right.len() < width {
+            left.push_str(&label);
+        }
+    }
+    #[cfg(feature = "tui")]
+    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock v:view h:hide q:quit  ";
+    #[cfg(feature = "web")]
+    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock v:view h:hide  ";
+    for hints in [full, "f:feed t:theme v:view h:hide  ", "v:view h:hide  "] {
+        if left.len() + hints.len() + right.len() < width {
+            right.insert_str(0, hints);
+            break;
+        }
+    }
+    buf.set_string(0, y, left, Style::default().fg(Color::Rgb(159, 183, 201)));
+    if !right.is_empty() {
+        buf.set_string(
+            area.width - right.len() as u16,
+            y,
+            right,
+            Style::default().fg(Color::Rgb(124, 145, 165)),
         );
-
-        #[cfg(feature = "tui")]
-        let right = format!("{clock}  q:quit +/-:fish f:feed b:bub p:pause t:theme c:clock ");
-        #[cfg(feature = "web")]
-        let right = format!("{clock}  +/-:fish f:feed b:bub p:pause t:theme c:clock ");
-
-        let left_style = Style::default().fg(Color::Rgb(140, 160, 180)).bg(status_bg);
-        let right_style = Style::default().fg(Color::Rgb(90, 100, 115)).bg(status_bg);
-
-        buf.set_string(0, y, &left, left_style);
-        let rx = width.saturating_sub(right.len() as u16);
-        buf.set_string(rx, y, &right, right_style);
     }
 }
 
@@ -320,4 +358,74 @@ fn caustic_brightness(x: u16, tick: u64, layer: u8) -> f32 {
 
 fn lerp(a: u8, b: u8, t: f32) -> u8 {
     (a as f32 + (b as f32 - a as f32) * t).round() as u8
+}
+
+#[cfg(all(test, feature = "tui"))]
+mod tests {
+    use super::*;
+    use crate::compat::{Terminal, backend::TestBackend};
+    use crate::scene::View;
+    use crate::sprites::SPECIES;
+
+    fn draw(app: &mut App, width: u16, height: u16) -> Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| render(frame, app)).unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    #[test]
+    fn sprites_cannot_overwrite_glass() {
+        let mut app = App::new(80, 24);
+        let w = app.fit_scene(80, 24).water;
+        app.fish[0].species_idx = 1;
+        app.fish[0].x = (w.width - 1) as f32;
+        app.fish[0].y = 3.0;
+        let buf = draw(&mut app, 80, 24);
+        for y in w.y..w.bottom() {
+            assert_eq!(buf[(w.x - 1, y)].symbol(), "▐");
+            assert_eq!(buf[(w.right(), y)].symbol(), "▌");
+        }
+    }
+
+    #[test]
+    fn switching_views_and_resizing_preserves_a_paused_tank() {
+        let mut app = App::new(80, 24);
+        app.toggle_pause();
+        app.toggle_clock();
+        app.cycle_theme();
+        app.drop_food();
+        let counts = (app.fish.len(), app.food.len());
+        for view in [View::Diorama, View::Glass, View::Immersive] {
+            assert_eq!(app.fit_scene(80, 24).view, view);
+            draw(&mut app, 80, 24);
+            app.cycle_view();
+        }
+        for (width, height) in [(40, 12), (15, 7), (1, 1), (0, 0), (160, 48)] {
+            for hud in [false, true] {
+                app.hud = hud;
+                draw(&mut app, width, height);
+                for fish in &app.fish {
+                    let species = &SPECIES[fish.species_idx];
+                    assert!(fish.x.round() as u16 + species.width <= app.width);
+                    assert!(fish.y.round() as u16 + species.height < app.height);
+                }
+            }
+        }
+        assert_eq!(app.fit_scene(160, 48).view, View::Diorama);
+        assert_eq!(counts, (app.fish.len(), app.food.len()));
+        assert!(app.paused && !app.clock_24h);
+        assert_eq!(app.theme_idx, 1);
+    }
+
+    #[test]
+    fn compact_view_skips_unavailable_room_and_keeps_pause_visible() {
+        let mut app = App::new(40, 12);
+        app.toggle_pause();
+        let buf = draw(&mut app, 40, 12);
+        let row: String = (0..40).map(|x| buf[(x, 11)].symbol()).collect();
+        assert!(row.starts_with(&format!(" PAUSED {} fish", app.fish.len())));
+        assert_eq!(row.chars().nth(36), Some(':'));
+        app.cycle_view();
+        assert_eq!(app.fit_scene(40, 12).view, View::Immersive);
+    }
 }

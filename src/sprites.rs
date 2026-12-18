@@ -89,7 +89,7 @@ pub const SPECIES: &[FishSpecies] = &[
         _name: "Jellyfish",
         frames_right: &[",-=-.\n(o  o)\n \\||/", ",-=-.\n(o  o)\n /||\\ "],
         frames_left: &[",-=-.\n(o  o)\n \\||/", ",-=-.\n(o  o)\n /||\\ "],
-        width: 5,
+        width: 6,
         height: 3,
         speed_range: (0.02, 0.08),
         colors: &[

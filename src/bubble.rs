@@ -30,7 +30,7 @@ impl Bubble {
         };
         Self {
             x: rng.gen_range(0.0..tank_width as f32),
-            y: tank_height.saturating_sub(2) as f32,
+            y: tank_height.saturating_sub(1) as f32,
             speed,
             wobble_phase: rng.gen_range(0.0..std::f32::consts::TAU),
             size,
