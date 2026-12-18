@@ -60,8 +60,8 @@ fn main() -> io::Result<()> {
 
 #[cfg(feature = "tui")]
 fn run_tui(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
-    use std::time::{Duration, Instant};
     use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+    use std::time::{Duration, Instant};
 
     let size = terminal.size()?;
     let mut app = App::new(size.width, size.height);
@@ -86,6 +86,7 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     KeyCode::Char('c') => app.toggle_clock(),
                     KeyCode::Char('e') => app.cycle_room(),
                     KeyCode::Char('l') => app.lamp_on = !app.lamp_on,
+                    KeyCode::Char('x') => app.cycle_christmas_lights(),
                     KeyCode::Char('v') => app.cycle_view(),
                     KeyCode::Char('h') => app.hud = !app.hud,
                     _ => {}
@@ -104,11 +105,11 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
 // ── Web/WASM entry point ──────────────────────────────────────────────
 #[cfg(feature = "web")]
 fn main() -> io::Result<()> {
-    use std::cell::RefCell;
-    use std::rc::Rc;
     use ratzilla::event::KeyCode;
     use ratzilla::ratatui::Terminal;
     use ratzilla::{CanvasBackend, WebRenderer};
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     std::panic::set_hook(Box::new(console_error_panic_hook::hook));
 
@@ -132,6 +133,7 @@ fn main() -> io::Result<()> {
                     KeyCode::Char('c') => app.toggle_clock(),
                     KeyCode::Char('e') => app.cycle_room(),
                     KeyCode::Char('l') => app.lamp_on = !app.lamp_on,
+                    KeyCode::Char('x') => app.cycle_christmas_lights(),
                     KeyCode::Char('v') => app.cycle_view(),
                     KeyCode::Char('h') => app.hud = !app.hud,
                     _ => {}

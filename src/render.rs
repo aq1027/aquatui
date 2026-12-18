@@ -3,7 +3,7 @@ use crate::compat::buffer::Buffer;
 use crate::compat::layout::{Position, Rect};
 use crate::compat::style::{Color, Style};
 
-use crate::app::App;
+use crate::app::{App, ChristmasLights};
 use crate::plant::PlantKind;
 use crate::theme::{THEMES, Theme};
 
@@ -137,6 +137,42 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
+    // Surface waves (top row) — two-tone wave with slow drift
+    {
+        let wave_light = if app.lamp_on { 1.0 } else { 0.48 };
+        let wave_color = |(r, g, b)| blend(Color::Rgb(0, 0, 0), Color::Rgb(r, g, b), wave_light);
+        let wave_a: Vec<char> = "~≈~≈~≈~≈".chars().collect();
+        let wave_b: Vec<char> = "≈~≈~≈~≈~".chars().collect();
+        let use_b = (app.tick / 6).is_multiple_of(2);
+        let wave = if use_b { &wave_b } else { &wave_a };
+        for x in 0..width {
+            let idx = (x as usize + app.wave_offset) % wave.len();
+            let ch = wave[idx];
+            if let Some(cell) = buf.cell_mut(pos(x, 0)) {
+                cell.set_char(ch);
+                cell.set_fg(wave_color(theme.wave_fg));
+                cell.set_bg(wave_color(theme.wave_bg));
+            }
+        }
+    }
+
+    // Bubble pop splashes on the wave row
+    for pop in &app.pops {
+        let ch = if pop.ttl >= 2 { '*' } else { '·' };
+        if pop.x < width
+            && let Some(cell) = buf.cell_mut(pos(pop.x, 0))
+        {
+            cell.set_char(ch);
+            cell.set_fg(Color::Rgb(255, 255, 255));
+        }
+    }
+
+    match app.christmas_lights {
+        ChristmasLights::Off => {}
+        ChristmasLights::Steady => draw_christmas_lights(buf, water, None),
+        ChristmasLights::Flashing { since } => draw_christmas_lights(buf, water, Some(app.tick - since)),
+    }
+
     // Food particles
     for food in &app.food {
         let fx = food.x.round() as u16;
@@ -171,39 +207,135 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // Surface waves (top row) — two-tone wave with slow drift
-    {
-        let wave_light = if app.lamp_on { 1.0 } else { 0.48 };
-        let wave_color = |(r, g, b)| blend(Color::Rgb(0, 0, 0), Color::Rgb(r, g, b), wave_light);
-        let wave_a: Vec<char> = "~≈~≈~≈~≈".chars().collect();
-        let wave_b: Vec<char> = "≈~≈~≈~≈~".chars().collect();
-        let use_b = (app.tick / 6).is_multiple_of(2);
-        let wave = if use_b { &wave_b } else { &wave_a };
-        for x in 0..width {
-            let idx = (x as usize + app.wave_offset) % wave.len();
-            let ch = wave[idx];
-            if let Some(cell) = buf.cell_mut(pos(x, 0)) {
-                cell.set_char(ch);
-                cell.set_fg(wave_color(theme.wave_fg));
-                cell.set_bg(wave_color(theme.wave_bg));
-            }
-        }
-    }
-
-    // Bubble pop splashes on the wave row
-    for pop in &app.pops {
-        let ch = if pop.ttl >= 2 { '*' } else { '·' };
-        if pop.x < width
-            && let Some(cell) = buf.cell_mut(pos(pop.x, 0))
-        {
-            cell.set_char(ch);
-            cell.set_fg(Color::Rgb(255, 255, 255));
-        }
-    }
-
     if scene.hud {
         draw_status(buf, area, app, scene.view);
     }
+}
+
+fn draw_christmas_lights(buf: &mut Buffer, water: Rect, flash_tick: Option<u64>) {
+    // Each run of cord hangs between two high points. Keep the anchors fixed
+    // while the lamps flash so the strand doesn't jump between frames.
+    let left = water.x.saturating_sub(2);
+    let span = buf.area.width - 2 * left;
+    let runs = ((span as u32 + 11) / 23).max(1);
+    let high = water.y.saturating_sub(3);
+    let brightness = |i| flash_tick.map_or(0.90, |tick| flash_level(i, tick));
+    // The loose end on the left is the first bulb in the chase.
+    let mut bulb = usize::from(left > 0);
+    let boundary = |i: u32| left + (u32::from(span) * i / runs) as u16;
+    for i in 0..runs {
+        let start = boundary(i);
+        let end = boundary(i + 1);
+        let len = end - start;
+        // Longer strands dip through two rounded steps. Shift the low point a
+        // little to either side of center so neighboring loops aren't identical.
+        let a = start + 1 + u16::from(i % 3 == 1);
+        let b = end - 2 - u16::from(i % 3 == 0 && i + 1 < runs && len >= 19);
+        let deep = len >= 17 && (water.x > 0 || water.height >= 10);
+        let sloping = deep && len >= 20 && i % 3 == 1;
+        let first_drop = if sloping { start + 5 } else { a };
+        let lower_left = start + len / 3 + u16::from(sloping);
+        let lower_right = end - len / 3;
+        let mut y = high;
+        for x in start..end {
+            if (deep && x == first_drop) || x == lower_left {
+                wire(buf, x, y, '╮');
+                y += 1;
+                wire(buf, x, y, '╰');
+            } else if (deep && x == b) || x == lower_right {
+                wire(buf, x, y, '╯');
+                y -= 1;
+                wire(buf, x, y, '╭');
+            } else {
+                wire(buf, x, y, '━');
+            }
+        }
+
+        let middle = start + len / 2 - 1 + u16::from(i % 2 == 1);
+        let sockets = [
+            (a + 1, high + u16::from(deep && !sloping)),
+            (middle, high + 1 + u16::from(deep)),
+            (b - 2, high + u16::from(deep)),
+        ];
+        for (x, y) in sockets {
+            wire(buf, x, y, '┳');
+            wire(buf, x + 1, y, '┳');
+            draw_bulb(buf, x, y + 1, bulb, brightness(bulb));
+            bulb += 1;
+        }
+    }
+
+    // Let the loose ends fall outside the glass when there is room on the desk.
+    if left > 0 {
+        let right = buf.area.width - 1 - left;
+        for (x, end, corner, offset) in [(left, high + 6, '╭', 0), (right, high + 8, '╮', 1)] {
+            wire(buf, x, high, corner);
+            for y in high + 1..end {
+                wire(buf, x, y, '┃');
+            }
+            let index = if offset == 0 { 0 } else { bulb };
+            draw_bulb(buf, x - offset, end, index, brightness(index));
+        }
+    }
+}
+
+fn wire(buf: &mut Buffer, x: u16, y: u16, ch: char) {
+    let cell = &mut buf[(x, y)];
+    let green = match cell.bg {
+        Color::Rgb(_, g, _) if g > 105 => Color::Rgb(8, 49, 32),
+        _ => Color::Rgb(23, 77, 46),
+    };
+    cell.set_char(ch).set_fg(green);
+}
+
+fn flash_level(index: usize, tick: u64) -> f32 {
+    // At 20 Hz, alternate odd/even bulbs every 700 ms, then chase in
+    // groups of three at 400 ms per step, reversing halfway through.
+    const CHASE: [usize; 12] = [0, 1, 2, 0, 1, 2, 1, 0, 2, 1, 0, 2];
+    let on = |t: u64| match t % 152 {
+        t @ 0..56 => index % 2 == (t / 14) as usize % 2,
+        t => index % 3 == CHASE[((t - 56) / 8) as usize],
+    };
+    // A short crossfade avoids a hard cut, and unlit bulbs retain a hint of color.
+    let lit = (0..4).filter(|offset| on(tick + offset)).count();
+    0.12 + 0.88 * lit as f32 / 4.0
+}
+
+fn draw_bulb(buf: &mut Buffer, x: u16, y: u16, index: usize, brightness: f32) {
+    const COLORS: [Color; 7] = [
+        Color::Rgb(255, 29, 44),
+        Color::Rgb(255, 171, 14),
+        Color::Rgb(16, 230, 83),
+        Color::Rgb(255, 32, 49),
+        Color::Rgb(65, 137, 255),
+        Color::Rgb(255, 197, 72),
+        Color::Rgb(24, 225, 103),
+    ];
+    let color = COLORS[index % COLORS.len()];
+    // Diffuse halo around the glass, with a little colored light on the water below.
+    for sy in y - 1..=y + 2 {
+        for sx in x.saturating_sub(2)..=x.saturating_add(3).min(buf.area.width - 1) {
+            let dx = sx.abs_diff(sx.clamp(x, x + 1));
+            let dy = sy.abs_diff(sy.clamp(y, y + 1));
+            let strength = match (dx, dy) {
+                (0, 0) => 0.42,
+                (1, 0) => 0.28,
+                (2, 0) | (0, 1) => 0.12,
+                (1, 1) => 0.06,
+                _ => continue,
+            };
+            let cell = &mut buf[(sx, sy)];
+            cell.set_bg(blend(cell.bg, color, strength * brightness));
+        }
+    }
+    // Four quadrant blocks give each bulb a narrow neck, glass shoulders and tip.
+    let color = blend(Color::Rgb(13, 15, 20), color, brightness);
+    let core = blend(color, Color::Rgb(255, 251, 211), 0.53 * brightness);
+    let tip = blend(color, Color::Rgb(85, 23, 25), 0.18);
+    buf[(x, y)].set_char('▟').set_fg(core);
+    buf[(x + 1, y)].set_char('▙').set_fg(color);
+    buf[(x, y + 1)].set_char('▝').set_fg(color);
+    buf[(x + 1, y + 1)].set_char('▘').set_fg(tip);
 }
 
 fn draw_seabed(buf: &mut Buffer, water: Rect, app: &App, theme: &Theme) {
@@ -351,15 +483,16 @@ fn draw_status(buf: &mut Buffer, area: Rect, app: &App, view: crate::scene::View
         }
     }
     #[cfg(feature = "tui")]
-    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock e:room l:lamp v:view h:hide q:quit  ";
+    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock e:room l:lamp x:lights v:view h:hide q:quit  ";
     #[cfg(feature = "web")]
-    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock e:room l:lamp v:view h:hide  ";
+    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock e:room l:lamp x:lights v:view h:hide  ";
     for hints in [
         full,
-        "f:feed t:theme e:room l:lamp v:view h:hide  ",
-        "e:room l:lamp v:view h:hide  ",
-        "e:room l:lamp  ",
-        "v:view h:hide  ",
+        "f:feed t:theme e:room l:lamp x:lights v:view h:hide  ",
+        "e:room l:lamp x:lights v:view h:hide  ",
+        "e:room l:lamp x:lights  ",
+        "x:lights v:view  ",
+        "x:lights  ",
     ] {
         if left.len() + hints.len() + right.len() < width {
             right.insert_str(0, hints);
@@ -410,6 +543,102 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| render(frame, app)).unwrap();
         terminal.backend().buffer().clone()
+    }
+
+    #[test]
+    fn christmas_lights_fit_every_view_without_covering_swimmers() {
+        let mut app = App::new(80, 24);
+        assert_eq!(app.christmas_lights, ChristmasLights::Off);
+        app.hud = false;
+        app.lamp_on = false;
+        app.toggle_pause();
+        for (width, height) in [(80, 24), (32, 12), (15, 6), (160, 48)] {
+            let water = app.fit_scene(width, height).water;
+            let original = draw(&mut app, width, height);
+            app.cycle_christmas_lights();
+            let lit = draw(&mut app, width, height);
+            let high = water.y.saturating_sub(3);
+            let mut sockets = Vec::new();
+            for y in high..=high + 2 {
+                for x in 0..width {
+                    let cell = &lit[(x, y)];
+                    if cell.symbol() == "┳" {
+                        assert!(matches!(cell.fg, Color::Rgb(r, g, b) if g > r && g > b));
+                        sockets.push(y);
+                    }
+                }
+            }
+            assert!(sockets.len() >= 6);
+            assert_ne!(sockets.first(), sockets.last());
+            if water.x > 0 {
+                assert_eq!(lit[(water.right() - 3, water.y - 1)].symbol(), "▪");
+            }
+            // Animals are drawn in front of the cord, even in a tiny tank.
+            for fish in &app.fish {
+                for (dy, line) in fish.sprite_lines().enumerate() {
+                    for (dx, ch) in line.chars().enumerate() {
+                        if ch != ' ' {
+                            let pos = (
+                                water.x + fish.x.round() as u16 + dx as u16,
+                                water.y + fish.y.round() as u16 + dy as u16,
+                            );
+                            assert_eq!(lit[pos].symbol(), original[pos].symbol());
+                        }
+                    }
+                }
+            }
+            app.update();
+            assert_eq!(lit, draw(&mut app, width, height));
+            app.cycle_christmas_lights();
+            let flashing = draw(&mut app, width, height);
+            app.update();
+            assert_eq!(flashing, draw(&mut app, width, height));
+            app.cycle_christmas_lights();
+            assert_eq!(app.christmas_lights, ChristmasLights::Off);
+            assert_eq!(original, draw(&mut app, width, height));
+        }
+    }
+
+    #[test]
+    fn bulbs_cycle_from_steady_to_flashing_to_off() {
+        let mut app = App::new(80, 24);
+        app.cycle_christmas_lights();
+        let w = app.fit_scene(80, 24).water;
+        let bulb = (w.x, w.y - 1);
+        let lit = draw(&mut app, 80, 24);
+        assert_eq!(lit[bulb].symbol(), "▟");
+        assert_eq!(lit[(bulb.0 + 1, bulb.1)].symbol(), "▙");
+        assert_eq!(lit[(bulb.0, bulb.1 + 1)].symbol(), "▝");
+        assert_eq!(lit[(bulb.0 + 1, bulb.1 + 1)].symbol(), "▘");
+        app.lamp_on = false;
+        assert_eq!(lit[bulb], draw(&mut app, 80, 24)[bulb]);
+        for _ in 0..25 {
+            app.update();
+        }
+        assert_eq!(lit[bulb], draw(&mut app, 80, 24)[bulb]);
+        app.cycle_christmas_lights();
+        let bright = draw(&mut app, 80, 24);
+        for _ in 0..14 {
+            app.update();
+        }
+        let dim = draw(&mut app, 80, 24);
+        assert_ne!(bright[bulb].fg, dim[bulb].fg);
+        assert_ne!(bright[bulb].bg, dim[bulb].bg);
+        app.cycle_christmas_lights();
+        assert_ne!(draw(&mut app, 80, 24)[bulb].symbol(), "▟");
+    }
+
+    #[test]
+    fn bulbs_alternate_then_chase_in_both_directions() {
+        let active = |tick| (0..6).filter(|&i| flash_level(i, tick) > 0.5).collect::<Vec<_>>();
+        assert_eq!(active(0), [0, 2, 4]);
+        assert_eq!(active(14), [1, 3, 5]);
+        assert_eq!(active(56), [0, 3]);
+        assert_eq!(active(64), [1, 4]);
+        assert_eq!(active(96), [2, 5]);
+        assert_eq!(active(104), [1, 4]);
+        assert_eq!(active(112), [0, 3]);
+        assert_eq!(active(152), active(0));
     }
 
     #[test]

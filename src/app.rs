@@ -7,12 +7,20 @@ use crate::scene::{Room, Scene, View};
 use crate::seabed::Seabed;
 use crate::theme::THEMES;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ChristmasLights {
+    Off,
+    Steady,
+    Flashing { since: u64 },
+}
+
 pub struct App {
     preferred_view: View,
     visible_view: View,
     pub hud: bool,
     pub room: Room,
     pub lamp_on: bool,
+    pub christmas_lights: ChristmasLights,
     // Simulation dimensions exclude the room, glass and HUD.
     pub width: u16,
     pub height: u16,
@@ -70,6 +78,7 @@ impl App {
             hud,
             room: Room::default(),
             lamp_on: true,
+            christmas_lights: ChristmasLights::Off,
             width,
             height,
             fish,
@@ -193,6 +202,14 @@ impl App {
             View::Diorama => View::Glass,
             View::Glass => View::Immersive,
             View::Immersive => View::Diorama,
+        };
+    }
+
+    pub fn cycle_christmas_lights(&mut self) {
+        self.christmas_lights = match self.christmas_lights {
+            ChristmasLights::Off => ChristmasLights::Steady,
+            ChristmasLights::Steady => ChristmasLights::Flashing { since: self.tick },
+            ChristmasLights::Flashing { .. } => ChristmasLights::Off,
         };
     }
 
