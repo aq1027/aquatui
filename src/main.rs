@@ -57,6 +57,8 @@ fn run_tui(terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
                     KeyCode::Char('p') => app.toggle_pause(),
                     KeyCode::Char('t') => app.cycle_theme(),
                     KeyCode::Char('c') => app.toggle_clock(),
+                    KeyCode::Char('e') => app.cycle_room(),
+                    KeyCode::Char('l') => app.lamp_on = !app.lamp_on,
                     KeyCode::Char('v') => app.cycle_view(),
                     KeyCode::Char('h') => app.hud = !app.hud,
                     _ => {}
@@ -101,6 +103,8 @@ fn main() -> io::Result<()> {
                     KeyCode::Char('p') => app.toggle_pause(),
                     KeyCode::Char('t') => app.cycle_theme(),
                     KeyCode::Char('c') => app.toggle_clock(),
+                    KeyCode::Char('e') => app.cycle_room(),
+                    KeyCode::Char('l') => app.lamp_on = !app.lamp_on,
                     KeyCode::Char('v') => app.cycle_view(),
                     KeyCode::Char('h') => app.hud = !app.hud,
                     _ => {}

@@ -32,6 +32,20 @@ Diorama is the default at 60×18 cells or larger. Smaller screens fall back to
 Glass at 32×12 or larger, then Immersive. The terminal restores your selected
 view when there is room again.
 
+## Rooms and lighting
+
+Press `e` to cycle through **Night Desk**, **Rainy Window**, **Warm Study**
+and **Sunny Window**.
+This selects Diorama, which needs at least 60×18 cells. Rain slides down the
+window above distant city lights. The study adds books and a potted plant when
+there is enough space on the desk (80 columns or more). Sunny Window adds a
+golden sun, drifting clouds and green treetops. Daylight stays on when you
+switch off the aquarium lamp.
+
+Press `l` to switch the lamp on or off in any view. The water, glass and sand
+dim together while the fish stay visible. Press `p` to freeze the rain, clouds and
+reflections along with the aquarium.
+
 ## Controls
 
 | Key | Action |
@@ -43,6 +57,8 @@ view when there is room again.
 | `p` | Pause / resume |
 | `t` | Cycle through themes |
 | `v` | Cycle aquarium views |
+| `e` | Cycle rooms and select Diorama |
+| `l` | Toggle aquarium lamp |
 | `h` | Hide / show the status bar |
 | `c` | Toggle 12h / 24h clock |
 | `q` / `Esc` | Quit *(terminal only)* |

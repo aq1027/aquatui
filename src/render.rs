@@ -23,7 +23,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 
     let theme = &THEMES[app.theme_idx];
-    scene.draw_surround(buf, theme);
+    scene.draw_surround(buf, theme, app.room, app.lamp_on, app.tick);
+    let reflection = 0.82 + 0.18 * (app.tick as f32 * 0.035).sin();
     let pos = |x, y| Position::new(water.x + x, water.y + y);
 
     // Background gradient using theme stops
@@ -57,12 +58,18 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             )
         };
 
+        let (r, g, b) = if app.lamp_on {
+            (r, g, b)
+        } else {
+            (lerp(0, r, 0.38), lerp(0, g, 0.44), lerp(0, b, 0.58))
+        };
+
         for x in 0..width {
             let mut fr = r;
             let mut fg = g;
             let mut fb = b;
 
-            if theme.light_rays && t < 0.68 {
+            if app.lamp_on && theme.light_rays && t < 0.68 {
                 let ray = light_ray_intensity(x, y, app.tick);
                 let strength = (1.0 - t / 0.68) * ray * 25.0;
                 fr = (fr as f32 + strength).min(255.0) as u8;
@@ -71,7 +78,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
 
             // Short diagonal glints on the glass, shaded behind every glyph.
-            if scene.view != crate::scene::View::Immersive && t < 0.38 {
+            if app.lamp_on && scene.view != crate::scene::View::Immersive && t < 0.38 {
                 let diagonal = x as u32 + 2 * y as u32;
                 let d = diagonal as i32 - (width / 6) as i32;
                 let boost = match d {
@@ -79,7 +86,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     5 => 12,
                     _ => 0,
                 };
-                let glint = (boost as f32 * (1.0 - t / 0.38)) as u8;
+                let glint = (boost as f32 * reflection * (1.0 - t / 0.38)) as u8;
                 fr = fr.saturating_add(glint);
                 fg = fg.saturating_add(glint);
                 fb = fb.saturating_add(glint);
@@ -166,6 +173,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     // Surface waves (top row) — two-tone wave with slow drift
     {
+        let wave_light = if app.lamp_on { 1.0 } else { 0.48 };
+        let wave_color = |(r, g, b)| blend(Color::Rgb(0, 0, 0), Color::Rgb(r, g, b), wave_light);
         let wave_a: Vec<char> = "~≈~≈~≈~≈".chars().collect();
         let wave_b: Vec<char> = "≈~≈~≈~≈~".chars().collect();
         let use_b = (app.tick / 6).is_multiple_of(2);
@@ -175,8 +184,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             let ch = wave[idx];
             if let Some(cell) = buf.cell_mut(pos(x, 0)) {
                 cell.set_char(ch);
-                cell.set_fg(Color::Rgb(theme.wave_fg.0, theme.wave_fg.1, theme.wave_fg.2));
-                cell.set_bg(Color::Rgb(theme.wave_bg.0, theme.wave_bg.1, theme.wave_bg.2));
+                cell.set_fg(wave_color(theme.wave_fg));
+                cell.set_bg(wave_color(theme.wave_bg));
             }
         }
     }
@@ -193,7 +202,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 
     if scene.hud {
-        draw_status(buf, area, app);
+        draw_status(buf, area, app, scene.view);
     }
 }
 
@@ -225,14 +234,18 @@ fn draw_seabed(buf: &mut Buffer, water: Rect, app: &App, theme: &Theme) {
 
         for y in floor..water.height {
             let layer = (y - floor) as u8;
-            let light = caustic_brightness(x, app.tick, layer);
-            let value = (theme.sand_base + light * 36.0) * 0.76_f32.powi(layer as i32);
+            let brightness = if app.lamp_on {
+                theme.sand_base + caustic_brightness(x, app.tick, layer) * 36.0
+            } else {
+                theme.sand_base * 0.48
+            };
+            let value = brightness * 0.76_f32.powi(layer as i32);
             let sand = Color::Rgb((value * 1.08) as u8, (value * 0.85) as u8, (value * 0.59) as u8);
             // Stable coordinate noise keeps grains still while the caustics move.
             let position = ((x as u32) << 16) | y as u32;
             let hash = position.wrapping_mul(0x9e37_79b1);
             let grain = ((hash ^ (hash >> 16)).wrapping_mul(0x85eb_ca6b) >> 29) as usize;
-            let highlight = blend(sand, Color::Rgb(255, 229, 171), 0.48);
+            let highlight = blend(sand, Color::Rgb(255, 229, 171), if app.lamp_on { 0.48 } else { 0.19 });
             buf[(sx, water.y + y)]
                 .set_char(grains[grain])
                 .set_bg(sand)
@@ -294,7 +307,7 @@ fn blend(bg: Color, fg: Color, t: f32) -> Color {
     }
 }
 
-fn draw_status(buf: &mut Buffer, area: Rect, app: &App) {
+fn draw_status(buf: &mut Buffer, area: Rect, app: &App, view: crate::scene::View) {
     let theme = &THEMES[app.theme_idx];
     let y = area.bottom() - 1;
     let bg = Color::Rgb(theme.status_bg.0, theme.status_bg.1, theme.status_bg.2);
@@ -313,16 +326,33 @@ fn draw_status(buf: &mut Buffer, area: Rect, app: &App) {
     if left.len() + right.len() + 1 > width {
         right.clear();
     }
-    for label in [format!("  {}", theme.name), format!("  bubbles:{bubbles}")] {
+    let room = if view == crate::scene::View::Diorama {
+        format!("  {}", app.room.name())
+    } else {
+        String::new()
+    };
+    let light = if app.lamp_on { "" } else { "  lamp off" };
+    for label in [
+        format!("  {}", theme.name),
+        room,
+        light.to_owned(),
+        format!("  bubbles:{bubbles}"),
+    ] {
         if left.len() + label.len() + right.len() < width {
             left.push_str(&label);
         }
     }
     #[cfg(feature = "tui")]
-    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock v:view h:hide q:quit  ";
+    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock e:room l:lamp v:view h:hide q:quit  ";
     #[cfg(feature = "web")]
-    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock v:view h:hide  ";
-    for hints in [full, "f:feed t:theme v:view h:hide  ", "v:view h:hide  "] {
+    let full = "+/-:fish f:feed b:bub p:pause t:theme c:clock e:room l:lamp v:view h:hide  ";
+    for hints in [
+        full,
+        "f:feed t:theme e:room l:lamp v:view h:hide  ",
+        "e:room l:lamp v:view h:hide  ",
+        "e:room l:lamp  ",
+        "v:view h:hide  ",
+    ] {
         if left.len() + hints.len() + right.len() < width {
             right.insert_str(0, hints);
             break;
@@ -473,6 +503,149 @@ mod tests {
                 app.update();
                 assert_eq!(frame, draw(&mut app, width, height));
             }
+        }
+    }
+
+    #[test]
+    fn room_changes_preserve_the_paused_simulation() {
+        use crate::scene::Room;
+
+        let mut app = App::new(80, 24);
+        app.toggle_pause();
+        app.drop_food();
+        app.theme_idx = 3;
+        app.cycle_view();
+        assert_eq!(app.fit_scene(80, 24).view, View::Glass);
+        let counts = (app.fish.len(), app.food.len());
+        app.cycle_room();
+        assert_eq!(app.fit_scene(80, 24).view, View::Diorama);
+        assert_eq!(app.room, Room::Rain);
+        let positions = |app: &App| app.fish.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>();
+        let pellets = |app: &App| app.food.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>();
+        let before = (positions(&app), pellets(&app));
+        for room in [Room::Study, Room::Sunny, Room::Desk, Room::Rain] {
+            app.cycle_room();
+            app.update();
+            draw(&mut app, 80, 24);
+            assert_eq!(app.room, room);
+            assert_eq!(app.theme_idx, 3);
+            assert_eq!(counts, (app.fish.len(), app.food.len()));
+            assert_eq!(before, (positions(&app), pellets(&app)));
+        }
+        assert_eq!(app.fit_scene(40, 12).view, View::Glass);
+        app.cycle_room();
+        assert_eq!(app.fit_scene(40, 12).view, View::Glass);
+        assert_eq!(app.fit_scene(80, 24).view, View::Diorama);
+        assert_eq!(app.room, Room::Study);
+    }
+
+    #[test]
+    fn room_props_and_rain_stay_outside_the_aquarium() {
+        use crate::scene::Room;
+
+        for (width, height) in [(60, 18), (80, 24), (160, 48)] {
+            let mut app = App::new(width, height);
+            app.hud = false;
+            let w = app.fit_scene(width, height).water;
+            for theme in [1, 2] {
+                app.theme_idx = theme;
+                for lamp in [false, true] {
+                    app.lamp_on = lamp;
+                    app.room = Room::Desk;
+                    let desk = draw(&mut app, width, height);
+                    for room in [Room::Rain, Room::Study, Room::Sunny] {
+                        app.room = room;
+                        let other = draw(&mut app, width, height);
+                        assert_ne!(desk[(0, 0)].bg, other[(0, 0)].bg);
+                        for y in w.y - 1..=w.bottom() {
+                            for x in w.x - 1..=w.right() {
+                                assert_eq!(desk[(x, y)], other[(x, y)]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sunny_window_clouds_pause_and_daylight_survives_lamp_toggle() {
+        for (width, height) in [(60, 18), (80, 24), (160, 48)] {
+            let mut app = App::new(width, height);
+            app.room = crate::scene::Room::Sunny;
+            app.hud = false;
+            let w = app.fit_scene(width, height).water;
+            app.toggle_pause();
+            let lit = draw(&mut app, width, height);
+            app.lamp_on = false;
+            let dim = draw(&mut app, width, height);
+            let sun = (width / 7, (w.y - 2) / 2);
+            assert_eq!(lit[sun].bg, Color::Rgb(255, 247, 172));
+            assert_eq!(lit[sun], dim[sun]);
+            for _ in 0..32 {
+                app.update();
+            }
+            assert_eq!(dim, draw(&mut app, width, height));
+            app.toggle_pause();
+            for _ in 0..32 {
+                app.update();
+            }
+            let later = draw(&mut app, width, height);
+            assert_eq!(dim[sun], later[sun]);
+            assert!((0..width / 4).any(|x| dim[(x, sun.1)] != later[(x, sun.1)]));
+        }
+    }
+
+    #[test]
+    fn rain_and_glass_reflections_follow_simulation_time() {
+        let mut app = App::new(80, 24);
+        app.hud = false;
+        app.cycle_room();
+        app.toggle_pause();
+        app.theme_idx = 1; // Midnight has no sunlight shafts.
+        let w = app.fit_scene(80, 24).water;
+        let before = draw(&mut app, 80, 24);
+        app.update();
+        assert_eq!(before, draw(&mut app, 80, 24));
+        app.toggle_pause();
+        for _ in 0..40 {
+            app.update();
+        }
+        let after = draw(&mut app, 80, 24);
+        assert!((0..80).any(|x| before[(x, 0)].symbol() != after[(x, 0)].symbol()));
+        let glint = (w.x + w.width / 6 - 2, w.y + 1);
+        assert_ne!(before[glint].bg, after[glint].bg);
+    }
+
+    #[test]
+    fn lamp_dims_all_views_and_keeps_the_fish_visible() {
+        let mut app = App::new(80, 24);
+        app.hud = false;
+        app.fish.truncate(1);
+        let fish = &mut app.fish[0];
+        fish.x = 3.0;
+        fish.y = 2.0;
+        fish.species_idx = 0;
+        fish.depth = 255;
+        for view in [View::Diorama, View::Glass, View::Immersive] {
+            let scene = app.fit_scene(80, 24);
+            assert_eq!(scene.view, view);
+            let w = scene.water;
+            let fish = &app.fish[0];
+            let head = (w.x + fish.x.round() as u16, w.y + fish.y.round() as u16);
+            let color = fish.color;
+            app.lamp_on = true;
+            let lit = draw(&mut app, 80, 24);
+            app.lamp_on = false;
+            let dim = draw(&mut app, 80, 24);
+            assert_eq!(dim[head].fg, color);
+            assert_ne!(lit[head].bg, dim[head].bg);
+            assert_ne!(lit[(w.x, w.bottom() - 1)].bg, dim[(w.x, w.bottom() - 1)].bg);
+            if view == View::Diorama {
+                assert_ne!(lit[(40, w.y - 2)].fg, dim[(40, w.y - 2)].fg);
+                assert_ne!(lit[(40, 0)].bg, dim[(40, 0)].bg);
+            }
+            app.cycle_view();
         }
     }
 }

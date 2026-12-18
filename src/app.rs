@@ -3,7 +3,7 @@ use rand::Rng;
 use crate::bubble::Bubble;
 use crate::fish::Fish;
 use crate::food::Food;
-use crate::scene::{Scene, View};
+use crate::scene::{Room, Scene, View};
 use crate::seabed::Seabed;
 use crate::theme::THEMES;
 
@@ -11,6 +11,8 @@ pub struct App {
     preferred_view: View,
     visible_view: View,
     pub hud: bool,
+    pub room: Room,
+    pub lamp_on: bool,
     // Simulation dimensions exclude the room, glass and HUD.
     pub width: u16,
     pub height: u16,
@@ -66,6 +68,8 @@ impl App {
             preferred_view,
             visible_view: scene.view,
             hud,
+            room: Room::default(),
+            lamp_on: true,
             width,
             height,
             fish,
@@ -201,6 +205,11 @@ impl App {
             View::Glass => View::Immersive,
             View::Immersive => View::Diorama,
         };
+    }
+
+    pub fn cycle_room(&mut self) {
+        self.room = self.room.next();
+        self.preferred_view = View::Diorama;
     }
 
     pub fn cycle_theme(&mut self) {
