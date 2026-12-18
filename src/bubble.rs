@@ -1,3 +1,4 @@
+use crate::seabed::Seabed;
 use rand::Rng;
 
 pub enum BubbleSize {
@@ -16,7 +17,7 @@ pub struct Bubble {
 }
 
 impl Bubble {
-    pub fn new_random(tank_width: u16, tank_height: u16, rng: &mut impl Rng) -> Self {
+    pub fn new_random(seabed: &Seabed, rng: &mut impl Rng) -> Self {
         let size = match rng.gen_range(0..3u8) {
             0 => BubbleSize::Small,
             1 => BubbleSize::Medium,
@@ -28,9 +29,10 @@ impl Bubble {
             BubbleSize::Large => rng.gen_range(0.3..0.5),
             BubbleSize::Tiny => 0.15,
         };
+        let x = rng.gen_range(0..seabed.width());
         Self {
-            x: rng.gen_range(0.0..tank_width as f32),
-            y: tank_height.saturating_sub(2) as f32,
+            x: x as f32,
+            y: (seabed.floor(x) - 1) as f32,
             speed,
             wobble_phase: rng.gen_range(0.0..std::f32::consts::TAU),
             size,
