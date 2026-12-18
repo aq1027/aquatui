@@ -13,7 +13,9 @@ A relaxing virtual aquarium for your terminal — or your browser. Watch fish sw
 ## Features
 
 - 7 species of fish with unique ASCII art animations (tiny, standard, fancy, puffer, angelfish, jellyfish, crab)
-- Food-seeking AI — fish chase food when you drop it
+- Tiny fish swim in loose schools and break formation to chase food
+- Jellyfish pulse upward and drift down, while crabs scuttle and rest on the sand
+- Fish slow down for turns and eat when their mouths reach a pellet
 - Swaying kelp gardens, branching coral and distant silhouettes around an open swimming lane
 - Rolling sand banks with a castle, rocks and treasure chest
 - Rising bubbles with pop splashes at the surface

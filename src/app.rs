@@ -57,7 +57,7 @@ impl App {
 
         let seabed = Seabed::new(width, height);
         let fish_count = (width as usize / 8).clamp(3, 15);
-        let fish: Vec<Fish> = (0..fish_count).map(|_| Fish::new_random(&seabed, &mut rng)).collect();
+        let fish = Fish::populate(fish_count, &seabed, &mut rng);
 
         let plankton_count = (width as usize / 6).clamp(5, 30);
         let plankton: Vec<Plankton> = (0..plankton_count)
@@ -95,10 +95,7 @@ impl App {
         self.tick += 1;
         let mut rng = rand::thread_rng();
 
-        // Update fish (pass food so they can steer toward it)
-        for fish in &mut self.fish {
-            fish.update(&self.seabed, &self.food, &mut rng);
-        }
+        crate::fish::update_all(&mut self.fish, &self.seabed, &self.food, &mut rng);
 
         // Update bubbles — collect pops for ones about to hit the surface
         for bubble in &mut self.bubbles {
@@ -127,12 +124,8 @@ impl App {
         // Occasionally spawn tiny trail bubbles from fish mouths
         for fish in &self.fish {
             if rng.gen_bool(0.02) && self.bubbles.len() < 80 {
-                let bx = if fish.direction == crate::fish::Direction::Right {
-                    fish.x + crate::sprites::SPECIES[fish.species_idx].width as f32
-                } else {
-                    fish.x - 1.0
-                };
-                self.bubbles.push(Bubble::from_fish(bx, fish.y));
+                let (x, y) = fish.mouth();
+                self.bubbles.push(Bubble::from_fish(x, y));
             }
         }
 
@@ -147,11 +140,7 @@ impl App {
             if f.y.round() as u16 >= self.seabed.floor(f.x.round() as u16) {
                 return false;
             }
-            !fish.iter().any(|fsh| {
-                let dx = (fsh.x - f.x).abs();
-                let dy = (fsh.y - f.y).abs();
-                dx < 2.0 && dy < 1.2
-            })
+            !fish.iter().any(|fish| fish.touches(f))
         });
 
         // Animate wave
@@ -345,7 +334,7 @@ mod tests {
             fish.species_idx = idx;
             for x in 0..=app.width - species.width {
                 fish.x = x as f32;
-                fish.y = if species._name == "Crab" {
+                fish.y = if species.kind == crate::sprites::Kind::Crab {
                     2.0
                 } else {
                     app.height as f32

@@ -162,10 +162,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             let fy = fish.y.round() as u16;
             let opacity = 0.55 + 0.45 * fish.depth as f32 / 255.0;
 
-            for (dy, line) in lines.iter().enumerate() {
+            for (dy, line) in lines.enumerate() {
                 let draw_y = fy + dy as u16;
                 if draw_y > 0 && draw_y < tank_height.saturating_sub(1) && fx < width {
-                    draw_sprite_line(buf, water, fx, draw_y, line, fish.color, opacity);
+                    draw_sprite_line(buf, water, fx, draw_y, line, |ch| fish.pigment(ch), opacity);
                 }
             }
         }
@@ -265,7 +265,7 @@ fn draw_garden(buf: &mut Buffer, water: Rect, app: &App, theme: &Theme) {
             DecorationKind::Chest => Color::Rgb(201, 155, 75),
         };
         for (i, line) in art.iter().enumerate() {
-            draw_sprite_line(buf, water, deco.x, top + i as u16, line, color, 1.0);
+            draw_sprite_line(buf, water, deco.x, top + i as u16, line, |_| color, 1.0);
         }
     }
 
@@ -291,11 +291,19 @@ fn draw_garden(buf: &mut Buffer, water: Rect, app: &App, theme: &Theme) {
 }
 
 // All current sprite glyphs occupy one cell. Padding must leave earlier layers intact.
-fn draw_sprite_line(buf: &mut Buffer, water: Rect, x: u16, y: u16, line: &str, color: Color, opacity: f32) {
+fn draw_sprite_line(
+    buf: &mut Buffer,
+    water: Rect,
+    x: u16,
+    y: u16,
+    line: &str,
+    color: impl Fn(char) -> Color,
+    opacity: f32,
+) {
     for (x, ch) in (x..water.width).zip(line.chars()) {
         if ch != ' ' {
             let cell = &mut buf[(water.x + x, water.y + y)];
-            cell.set_fg(blend(cell.bg, color, opacity)).set_char(ch);
+            cell.set_fg(blend(cell.bg, color(ch), opacity)).set_char(ch);
         }
     }
 }
@@ -494,7 +502,10 @@ mod tests {
                 let frame = draw(&mut app, width, height);
                 let eye = &frame[(w.x + 11, w.y + 4)];
                 assert_eq!(eye.symbol(), "°");
-                assert_eq!(eye.fg, blend(eye.bg, app.fish[0].color, 0.55));
+                assert_eq!(eye.fg, blend(eye.bg, Color::Rgb(255, 248, 213), 0.55));
+                let fin = &frame[(w.x + 11, w.y + 3)];
+                assert_ne!(fin.fg, eye.fg);
+                assert_ne!(fin.fg, blend(fin.bg, app.fish[0].color, 0.55));
                 assert_eq!(frame[(w.x + 10, w.y + 3)].symbol(), ".");
                 for plant in &app.seabed.plants {
                     let root = (w.x + plant.x, w.y + app.seabed.floor(plant.x) - 1);
