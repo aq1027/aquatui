@@ -7,6 +7,7 @@ mod food;
 mod plant;
 mod render;
 mod scene;
+mod seabed;
 mod sprites;
 mod theme;
 

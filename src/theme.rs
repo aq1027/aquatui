@@ -14,6 +14,9 @@ pub struct Theme {
     pub wave_fg: (u8, u8, u8),
     pub wave_bg: (u8, u8, u8),
 
+    pub kelp: (u8, u8, u8),
+    pub coral: (u8, u8, u8),
+
     // Sand
     pub sand_base: f32, // base brightness for sand bg (0-255 range center)
 
@@ -28,6 +31,8 @@ pub const THEMES: &[Theme] = &[
     // 0: Sunlit (default) — bright aqua surface, deep navy floor
     Theme {
         name: "Sunlit",
+        kelp: (106, 218, 133),
+        coral: (255, 143, 108),
         surface_top: (40, 140, 200),
         surface_bot: (15, 80, 160),
         mid_top: (15, 80, 160),
@@ -43,6 +48,8 @@ pub const THEMES: &[Theme] = &[
     // 1: Midnight — very dark blues/purples, bioluminescent vibe
     Theme {
         name: "Midnight",
+        kelp: (87, 207, 193),
+        coral: (214, 149, 255),
         surface_top: (8, 15, 50),
         surface_bot: (5, 10, 35),
         mid_top: (5, 10, 35),
@@ -58,6 +65,8 @@ pub const THEMES: &[Theme] = &[
     // 2: Tropical — warm turquoise/emerald, bright and saturated
     Theme {
         name: "Tropical",
+        kelp: (179, 233, 90),
+        coral: (255, 128, 88),
         surface_top: (20, 200, 180),
         surface_bot: (10, 140, 140),
         mid_top: (10, 140, 140),
@@ -73,6 +82,8 @@ pub const THEMES: &[Theme] = &[
     // 3: Kelp Forest — greenish murky water with moody lighting
     Theme {
         name: "Kelp Forest",
+        kelp: (162, 206, 73),
+        coral: (249, 184, 96),
         surface_top: (20, 80, 40),
         surface_bot: (12, 55, 30),
         mid_top: (12, 55, 30),
@@ -88,6 +99,8 @@ pub const THEMES: &[Theme] = &[
     // 4: Coral Reef — warm blue with pinkish/purple tints
     Theme {
         name: "Coral Reef",
+        kelp: (70, 219, 194),
+        coral: (255, 112, 164),
         surface_top: (50, 120, 200),
         surface_bot: (30, 80, 160),
         mid_top: (30, 80, 160),

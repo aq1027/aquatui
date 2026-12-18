@@ -1,5 +1,6 @@
-use rand::Rng;
 use crate::compat::style::Color;
+use crate::seabed::Seabed;
+use rand::Rng;
 
 use crate::sprites::SPECIES;
 
@@ -24,7 +25,7 @@ pub struct Fish {
 }
 
 impl Fish {
-    pub fn new_random(tank_width: u16, tank_height: u16, rng: &mut impl Rng) -> Self {
+    pub fn new_random(seabed: &Seabed, rng: &mut impl Rng) -> Self {
         let species_idx = rng.gen_range(0..SPECIES.len());
         let species = &SPECIES[species_idx];
         let direction = if rng.gen_bool(0.5) {
@@ -38,19 +39,17 @@ impl Fish {
             Direction::Left => -speed,
         };
         let color = species.colors[rng.gen_range(0..species.colors.len())];
-        let max_x = (tank_width.saturating_sub(species.width) as f32).max(1.0);
-        let min_y = 2.0f32; // leave room below surface
-        let max_y = (tank_height.saturating_sub(1).saturating_sub(species.height) as f32).max(min_y);
-
-        // Crabs hug the bottom
+        let max_x = (seabed.width().saturating_sub(species.width) as f32).max(1.0);
+        let x = rng.gen_range(0.0..max_x);
+        let floor = seabed.support(x.round() as u16, species.width) - species.height;
         let y = if species._name == "Crab" {
-            max_y
+            floor as f32
         } else {
-            rng.gen_range(min_y..=max_y)
+            rng.gen_range(2.0..=floor as f32)
         };
 
         Self {
-            x: rng.gen_range(0.0..max_x),
+            x,
             y,
             vx,
             base_speed: speed,
@@ -64,14 +63,14 @@ impl Fish {
         }
     }
 
-    pub fn update(&mut self, tank_width: u16, tank_height: u16, food: &[crate::food::Food], rng: &mut impl Rng) {
+    pub fn update(&mut self, seabed: &Seabed, food: &[crate::food::Food], rng: &mut impl Rng) {
         let species = &SPECIES[self.species_idx];
 
         self.anim_tick += 1;
         self.bounce_cooldown = self.bounce_cooldown.saturating_sub(1);
 
         // If there's food and we're not in bounce cooldown, steer toward it
-        let max_x = tank_width.saturating_sub(species.width) as f32;
+        let max_x = seabed.width().saturating_sub(species.width) as f32;
 
         if !food.is_empty() && species._name != "Crab" && self.bounce_cooldown == 0 {
             let (nearest_food, dist_sq) = food
@@ -115,9 +114,6 @@ impl Fish {
             self.y += self.bobbing_phase.sin() * 0.12;
         }
 
-        let min_y = 2.0f32;
-        let max_y = (tank_height.saturating_sub(1).saturating_sub(species.height) as f32).max(min_y);
-
         if self.x <= 0.0 {
             self.x = 0.0;
             self.vx = self.vx.abs();
@@ -130,12 +126,7 @@ impl Fish {
             self.bounce_cooldown = 15;
         }
 
-        // Crabs stick to the bottom
-        if species._name == "Crab" {
-            self.y = max_y;
-        } else {
-            self.y = self.y.clamp(min_y, max_y);
-        }
+        self.fit(seabed);
 
         if rng.gen_bool(0.003) {
             self.vx = -self.vx;
@@ -147,6 +138,17 @@ impl Fish {
         }
     }
 
+    pub fn fit(&mut self, seabed: &Seabed) {
+        let species = &SPECIES[self.species_idx];
+        self.x = self.x.clamp(0.0, (seabed.width() - species.width) as f32);
+        let floor = (seabed.support(self.x.round() as u16, species.width) - species.height) as f32;
+        self.y = if species._name == "Crab" {
+            floor
+        } else {
+            self.y.clamp(2.0, floor)
+        };
+    }
+
     pub fn sprite_lines(&self) -> Vec<&'static str> {
         let species = &SPECIES[self.species_idx];
         let frames = match self.direction {
@@ -155,20 +157,5 @@ impl Fish {
         };
         let frame_idx = (self.anim_tick / 8) as usize % frames.len();
         frames[frame_idx].split('\n').collect()
-    }
-
-    /// Color adjusted for depth: farther fish (low depth) are dimmer
-    pub fn depth_color(&self) -> Color {
-        if let Color::Rgb(r, g, b) = self.color {
-            // depth 0=far (dim), 255=near (bright)
-            let factor = 0.4 + 0.6 * (self.depth as f32 / 255.0);
-            Color::Rgb(
-                (r as f32 * factor) as u8,
-                (g as f32 * factor) as u8,
-                (b as f32 * factor) as u8,
-            )
-        } else {
-            self.color
-        }
     }
 }

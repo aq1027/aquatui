@@ -18,11 +18,7 @@ impl Decoration {
         }
     }
 
-    pub fn _width(&self) -> u16 {
+    pub fn width(&self) -> u16 {
         self.art().iter().map(|l| l.chars().count() as u16).max().unwrap_or(0)
-    }
-
-    pub fn _height(&self) -> u16 {
-        self.art().len() as u16
     }
 }

@@ -1,11 +1,10 @@
 use rand::Rng;
 
 use crate::bubble::Bubble;
-use crate::decoration::{Decoration, DecorationKind};
 use crate::fish::Fish;
 use crate::food::Food;
-use crate::plant::Plant;
 use crate::scene::{Scene, View};
+use crate::seabed::Seabed;
 use crate::theme::THEMES;
 
 pub struct App {
@@ -17,8 +16,7 @@ pub struct App {
     pub height: u16,
     pub fish: Vec<Fish>,
     pub bubbles: Vec<Bubble>,
-    pub plants: Vec<Plant>,
-    pub decorations: Vec<Decoration>,
+    pub seabed: Seabed,
     pub food: Vec<Food>,
     pub plankton: Vec<Plankton>,
     pub pops: Vec<Pop>,
@@ -55,33 +53,9 @@ impl App {
         let height = water.height.max(6);
         let mut rng = rand::thread_rng();
 
+        let seabed = Seabed::new(width, height);
         let fish_count = (width as usize / 8).clamp(3, 15);
-        let fish: Vec<Fish> = (0..fish_count)
-            .map(|_| Fish::new_random(width, height, &mut rng))
-            .collect();
-
-        let plant_count = (width as usize / 10).clamp(2, 10);
-        let plants: Vec<Plant> = (0..plant_count).map(|_| Plant::new_random(width, &mut rng)).collect();
-
-        let mut decorations = Vec::new();
-        if width > 20 {
-            decorations.push(Decoration {
-                x: width / 5,
-                kind: DecorationKind::Rock,
-            });
-        }
-        if width > 40 {
-            decorations.push(Decoration {
-                x: width * 3 / 4,
-                kind: DecorationKind::Castle,
-            });
-        }
-        if width > 60 {
-            decorations.push(Decoration {
-                x: width / 2,
-                kind: DecorationKind::Chest,
-            });
-        }
+        let fish: Vec<Fish> = (0..fish_count).map(|_| Fish::new_random(&seabed, &mut rng)).collect();
 
         let plankton_count = (width as usize / 6).clamp(5, 30);
         let plankton: Vec<Plankton> = (0..plankton_count)
@@ -96,8 +70,7 @@ impl App {
             height,
             fish,
             bubbles: Vec::new(),
-            plants,
-            decorations,
+            seabed,
             food: Vec::new(),
             plankton,
             pops: Vec::new(),
@@ -120,7 +93,7 @@ impl App {
 
         // Update fish (pass food so they can steer toward it)
         for fish in &mut self.fish {
-            fish.update(self.width, self.height, &self.food, &mut rng);
+            fish.update(&self.seabed, &self.food, &mut rng);
         }
 
         // Update bubbles — collect pops for ones about to hit the surface
@@ -144,7 +117,7 @@ impl App {
 
         // Spawn new bubbles from bottom
         if self.bubble_generator && rng.gen_bool(0.15) && self.bubbles.len() < 60 {
-            self.bubbles.push(Bubble::new_random(self.width, self.height, &mut rng));
+            self.bubbles.push(Bubble::new_random(&self.seabed, &mut rng));
         }
 
         // Occasionally spawn tiny trail bubbles from fish mouths
@@ -159,21 +132,15 @@ impl App {
             }
         }
 
-        // Update plants
-        for plant in &mut self.plants {
-            plant.update(self.tick);
-        }
-
         // Update food
         for food in &mut self.food {
             food.update();
         }
 
         // Fish eat food on contact + despawn food that reached sand
-        let sand_y = self.height.saturating_sub(1) as f32;
         let fish = &self.fish;
         self.food.retain(|f| {
-            if f.y >= sand_y {
+            if f.y.round() as u16 >= self.seabed.floor(f.x.round() as u16) {
                 return false;
             }
             !fish.iter().any(|fsh| {
@@ -200,7 +167,7 @@ impl App {
 
     pub fn add_fish(&mut self) {
         let mut rng = rand::thread_rng();
-        self.fish.push(Fish::new_random(self.width, self.height, &mut rng));
+        self.fish.push(Fish::new_random(&self.seabed, &mut rng));
     }
 
     pub fn remove_fish(&mut self) {
@@ -259,17 +226,11 @@ impl App {
         self.width = width;
         self.height = height;
 
-        // Scale fish positions proportionally
+        self.seabed = Seabed::new(width, height);
         for fish in &mut self.fish {
-            let species = &crate::sprites::SPECIES[fish.species_idx];
-            let max_x = width.saturating_sub(species.width) as f32;
-            let floor = (height - 1 - species.height) as f32;
-            fish.x = (fish.x / old_w * new_w).clamp(0.0, max_x);
-            fish.y = if species._name == "Crab" {
-                floor
-            } else {
-                (fish.y / old_h * new_h).clamp(2.0, floor)
-            };
+            fish.x *= new_w / old_w;
+            fish.y *= new_h / old_h;
+            fish.fit(&self.seabed);
         }
 
         // Scale bubble positions
@@ -288,7 +249,8 @@ impl App {
                 food.x = (food.x / old_w * new_w).clamp(1.0, (new_w - 1.0).max(1.0));
             }
             if old_h > 0.0 {
-                food.y = (food.y / old_h * new_h).clamp(1.0, (new_h - 2.0).max(1.0));
+                let bottom = self.seabed.floor(food.x.round() as u16) - 1;
+                food.y = (food.y / old_h * new_h).clamp(1.0, bottom as f32);
             }
         }
 
@@ -299,26 +261,6 @@ impl App {
             }
             if old_h > 0.0 {
                 p.y = (p.y / old_h * new_h).clamp(1.0, (new_h - 2.0).max(1.0));
-            }
-        }
-
-        // Rebuild decorations for new width
-        let mut decorations = Vec::new();
-        if width > 20 {
-            decorations.push(Decoration { x: width / 5, kind: DecorationKind::Rock });
-        }
-        if width > 40 {
-            decorations.push(Decoration { x: width * 3 / 4, kind: DecorationKind::Castle });
-        }
-        if width > 60 {
-            decorations.push(Decoration { x: width / 2, kind: DecorationKind::Chest });
-        }
-        self.decorations = decorations;
-
-        // Scale plant x positions proportionally
-        for plant in &mut self.plants {
-            if old_w > 0.0 {
-                plant.x = ((plant.x as f32 / old_w * new_w).round() as u16).clamp(1, width.saturating_sub(2).max(1));
             }
         }
 
@@ -355,6 +297,56 @@ impl Plankton {
             self.y = height.saturating_sub(2) as f32;
         } else if self.y >= height.saturating_sub(1) as f32 {
             self.y = 1.0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sprites::SPECIES;
+
+    #[test]
+    fn food_lands_on_the_local_sand() {
+        let mut app = App::new(80, 24);
+        app.fish.clear();
+        let center = app.width / 2;
+        let y = (app.seabed.floor(1) - 1) as f32;
+        for x in [1, center] {
+            let mut food = Food::new(x as f32);
+            food.y = y;
+            app.food.push(food);
+        }
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(app.food.len(), 1);
+        assert_eq!(app.food[0].x, center as f32);
+        for _ in 0..20 {
+            app.update();
+        }
+        assert!(app.food.is_empty());
+    }
+
+    #[test]
+    fn every_species_clears_the_full_width_of_a_slope() {
+        let mut app = App::new(160, 48);
+        let fish = &mut app.fish[0];
+        for (idx, species) in SPECIES.iter().enumerate() {
+            fish.species_idx = idx;
+            for x in 0..=app.width - species.width {
+                fish.x = x as f32;
+                fish.y = if species._name == "Crab" {
+                    2.0
+                } else {
+                    app.height as f32
+                };
+                fish.fit(&app.seabed);
+                let bottom = fish.y as u16 + species.height;
+                let span = x..x + species.width;
+                assert!(span.clone().all(|col| bottom <= app.seabed.floor(col)));
+                assert!(span.map(|col| app.seabed.floor(col)).any(|row| bottom == row));
+            }
         }
     }
 }

@@ -4,7 +4,8 @@ use crate::compat::layout::{Position, Rect};
 use crate::compat::style::{Color, Style};
 
 use crate::app::App;
-use crate::theme::THEMES;
+use crate::plant::PlantKind;
+use crate::theme::{THEMES, Theme};
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
@@ -25,7 +26,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     scene.draw_surround(buf, theme);
     let pos = |x, y| Position::new(water.x + x, water.y + y);
 
-    // 1. Background gradient using theme stops
+    // Background gradient using theme stops
     for y in 0..tank_height {
         let t = if tank_height > 1 {
             y as f32 / (tank_height - 1) as f32
@@ -61,9 +62,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             let mut fg = g;
             let mut fb = b;
 
-            if theme.light_rays && t < 0.45 {
+            if theme.light_rays && t < 0.68 {
                 let ray = light_ray_intensity(x, y, app.tick);
-                let strength = (1.0 - t / 0.45) * ray * 25.0;
+                let strength = (1.0 - t / 0.68) * ray * 25.0;
                 fr = (fr as f32 + strength).min(255.0) as u8;
                 fg = (fg as f32 + strength * 1.4).min(255.0) as u8;
                 fb = (fb as f32 + strength * 0.8).min(255.0) as u8;
@@ -91,122 +92,31 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // 2. Sand / gravel with light caustic shimmer
-    {
-        let y = tank_height - 1;
-        let sand_pattern: Vec<char> = ".:·.·:·..·:.·.".chars().collect();
-        let sand_colors = [
-            Color::Rgb(194, 178, 128),
-            Color::Rgb(180, 160, 110),
-            Color::Rgb(200, 185, 140),
-            Color::Rgb(170, 155, 105),
-        ];
-        for x in 0..width {
-            let caustic = caustic_brightness(x, app.tick, 0);
-            let base_bg = (theme.sand_base + caustic * 30.0) as u8;
-            let sand_bg = Color::Rgb(
-                base_bg.saturating_add(10),
-                (base_bg as f32 * 0.85) as u8,
-                (base_bg as f32 * 0.55) as u8,
-            );
+    draw_seabed(buf, water, app, theme);
 
-            let ch = sand_pattern[x as usize % sand_pattern.len()];
-            let fg = sand_colors[x as usize % sand_colors.len()];
-            if let Some(cell) = buf.cell_mut(pos(x, y)) {
-                cell.set_char(ch);
-                cell.set_fg(fg);
-                cell.set_bg(sand_bg);
-            }
-        }
-
-        // Also add subtle caustic light patches on the row above sand
-        if tank_height > 3 {
-            let y2 = tank_height - 2;
-            for x in 0..width {
-                let c = caustic_brightness(x, app.tick, 1);
-                if c > 0.6
-                    && let Some(cell) = buf.cell_mut(pos(x, y2))
-                {
-                    let boost = ((c - 0.6) * 40.0) as u8;
-                    let bg = Color::Rgb(
-                        theme.deep_bot.0.saturating_add(boost),
-                        theme.deep_bot.1.saturating_add(boost),
-                        theme.deep_bot.2.saturating_add(boost / 2),
-                    );
-                    cell.set_bg(bg);
-                }
-            }
+    // Ambient plankton particles
+    for p in &app.plankton {
+        let px = p.x.round() as u16;
+        let py = p.y.round() as u16;
+        if py > 0
+            && px < width
+            && py < app.seabed.floor(px)
+            && let Some(cell) = buf.cell_mut(pos(px, py))
+        {
+            cell.set_char(p.ch);
+            cell.set_fg(blend(cell.bg, Color::Rgb(185, 218, 229), 0.38));
         }
     }
 
-    // 3. Decorations (back layer) with subtle color per type
-    {
-        let sand_y = tank_height - 1;
-        for deco in &app.decorations {
-            let art = deco.art();
-            let deco_h = art.len() as u16;
-            let color = match deco.kind {
-                crate::decoration::DecorationKind::Castle => Color::Rgb(140, 140, 160),
-                crate::decoration::DecorationKind::Rock => Color::Rgb(130, 125, 110),
-                crate::decoration::DecorationKind::Chest => Color::Rgb(170, 140, 60),
-            };
-            let style = Style::default().fg(color);
-            for (i, line) in art.iter().enumerate() {
-                let y = sand_y.saturating_sub(deco_h).saturating_add(i as u16);
-                if y > 0 && y < sand_y {
-                    draw_sprite_line(buf, water, deco.x, y, line, style);
-                }
-            }
-        }
-    }
+    draw_garden(buf, water, app, theme);
 
-    // 4. Plants with per-level color variation (lighter tips)
-    {
-        let sand_y = tank_height - 1;
-        for plant in app.plants.iter() {
-            for h in 0..plant.height {
-                let y = sand_y.saturating_sub(1 + h);
-                if y > 0 && y < sand_y {
-                    let ch = plant.char_at_height(h);
-                    // Lighter green at the tips (higher h)
-                    let tip_t = h as f32 / plant.height.max(1) as f32;
-                    let fg = Color::Rgb(lerp(25, 70, tip_t), lerp(120, 200, tip_t), lerp(25, 50, tip_t));
-                    if let Some(cell) = buf.cell_mut(pos(plant.x, y)) {
-                        cell.set_char(ch);
-                        cell.set_fg(fg);
-                    }
-                }
-            }
-        }
-    }
-
-    // 5. Fish sorted by depth (far→near) with depth-based dimming
-    {
-        let mut sorted_fish: Vec<&crate::fish::Fish> = app.fish.iter().collect();
-        sorted_fish.sort_by_key(|f| f.depth);
-
-        for fish in sorted_fish {
-            let lines = fish.sprite_lines();
-            let fx = fish.x.round() as u16;
-            let fy = fish.y.round() as u16;
-            let style = Style::default().fg(fish.depth_color());
-
-            for (dy, line) in lines.iter().enumerate() {
-                let draw_y = fy + dy as u16;
-                if draw_y > 0 && draw_y < tank_height.saturating_sub(1) && fx < width {
-                    draw_sprite_line(buf, water, fx, draw_y, line, style);
-                }
-            }
-        }
-    }
-
-    // 6. Bubbles with size-based opacity
+    // Bubbles with size-based opacity
     for bubble in &app.bubbles {
         let bx = bubble.x.round() as u16;
         let by = bubble.y.round() as u16;
         if by > 0
-            && by < tank_height.saturating_sub(1)
             && bx < width
+            && by < app.seabed.floor(bx)
             && let Some(cell) = buf.cell_mut(pos(bx, by))
         {
             let brightness = match bubble.size {
@@ -220,13 +130,13 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // 7. Food particles
+    // Food particles
     for food in &app.food {
         let fx = food.x.round() as u16;
         let fy = food.y.round() as u16;
         if fy > 0
-            && fy < tank_height.saturating_sub(1)
             && fx < width
+            && fy < app.seabed.floor(fx)
             && let Some(cell) = buf.cell_mut(pos(fx, fy))
         {
             cell.set_char('·');
@@ -234,21 +144,27 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // 7b. Ambient plankton particles
-    for p in &app.plankton {
-        let px = p.x.round() as u16;
-        let py = p.y.round() as u16;
-        if py > 0
-            && py < tank_height.saturating_sub(1)
-            && px < width
-            && let Some(cell) = buf.cell_mut(pos(px, py))
-        {
-            cell.set_char(p.ch);
-            cell.set_fg(Color::Rgb(80, 110, 140));
+    // Draw fish last so floating particles never replace their eyes.
+    {
+        let mut sorted_fish: Vec<&crate::fish::Fish> = app.fish.iter().collect();
+        sorted_fish.sort_by_key(|f| f.depth);
+
+        for fish in sorted_fish {
+            let lines = fish.sprite_lines();
+            let fx = fish.x.round() as u16;
+            let fy = fish.y.round() as u16;
+            let opacity = 0.55 + 0.45 * fish.depth as f32 / 255.0;
+
+            for (dy, line) in lines.iter().enumerate() {
+                let draw_y = fy + dy as u16;
+                if draw_y > 0 && draw_y < tank_height.saturating_sub(1) && fx < width {
+                    draw_sprite_line(buf, water, fx, draw_y, line, fish.color, opacity);
+                }
+            }
         }
     }
 
-    // 8. Surface waves (top row) — two-tone wave with slow drift
+    // Surface waves (top row) — two-tone wave with slow drift
     {
         let wave_a: Vec<char> = "~≈~≈~≈~≈".chars().collect();
         let wave_b: Vec<char> = "≈~≈~≈~≈~".chars().collect();
@@ -265,7 +181,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // 8b. Bubble pop splashes on the wave row
+    // Bubble pop splashes on the wave row
     for pop in &app.pops {
         let ch = if pop.ttl >= 2 { '*' } else { '·' };
         if pop.x < width
@@ -281,14 +197,100 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 }
 
-// All current sprite glyphs occupy one cell. Padding must leave earlier layers intact.
-fn draw_sprite_line(buf: &mut Buffer, water: Rect, x: u16, y: u16, line: &str, style: Style) {
-    for (dx, ch) in line.chars().take(water.width.saturating_sub(x) as usize).enumerate() {
-        if ch != ' ' {
-            buf[(water.x + x + dx as u16, water.y + y)]
-                .set_char(ch)
-                .set_style(style);
+fn draw_seabed(buf: &mut Buffer, water: Rect, app: &App, theme: &Theme) {
+    let distant = Color::Rgb(theme.kelp.0, theme.kelp.1, theme.kelp.2);
+    let grains = ['·', '.', ' ', '˙', ' ', ':', '·', ' '];
+    for x in 0..water.width {
+        let floor = app.seabed.floor(x);
+        let sx = water.x + x;
+
+        // A hazy ridge behind the garden, with sparse silhouettes along the banks.
+        let side = (2.0 * x as f32 / water.width as f32 - 1.0).abs();
+        let ridge = 0.08 + side * 0.16 + (x as f32 * 0.24).sin() * 0.05;
+        let rock = (ridge * water.height as f32) as u16;
+        let frond = if water.height >= 12 && side > 0.36 && matches!(x % 11, 1 | 3 | 7) {
+            water.height / 7 + x % 3
+        } else {
+            0
+        };
+        for h in 0..(rock + frond).min(floor - 1) {
+            let cell = &mut buf[(sx, water.y + floor - 1 - h)];
+            if h < rock {
+                cell.set_bg(blend(cell.bg, distant, 0.09));
+            } else {
+                cell.set_char(if (x ^ h).is_multiple_of(2) { '}' } else { '{' });
+                cell.set_fg(blend(cell.bg, distant, 0.19));
+            }
         }
+
+        for y in floor..water.height {
+            let layer = (y - floor) as u8;
+            let light = caustic_brightness(x, app.tick, layer);
+            let value = (theme.sand_base + light * 36.0) * 0.76_f32.powi(layer as i32);
+            let sand = Color::Rgb((value * 1.08) as u8, (value * 0.85) as u8, (value * 0.59) as u8);
+            // Stable coordinate noise keeps grains still while the caustics move.
+            let position = ((x as u32) << 16) | y as u32;
+            let hash = position.wrapping_mul(0x9e37_79b1);
+            let grain = ((hash ^ (hash >> 16)).wrapping_mul(0x85eb_ca6b) >> 29) as usize;
+            let highlight = blend(sand, Color::Rgb(255, 229, 171), 0.48);
+            buf[(sx, water.y + y)]
+                .set_char(grains[grain])
+                .set_bg(sand)
+                .set_fg(highlight);
+        }
+    }
+}
+
+fn draw_garden(buf: &mut Buffer, water: Rect, app: &App, theme: &Theme) {
+    use crate::decoration::DecorationKind;
+    for deco in &app.seabed.decorations {
+        let art = deco.art();
+        let top = app.seabed.floor(deco.x) - art.len() as u16;
+        let color = match deco.kind {
+            DecorationKind::Castle => Color::Rgb(140, 140, 160),
+            DecorationKind::Rock => Color::Rgb(130, 125, 110),
+            DecorationKind::Chest => Color::Rgb(201, 155, 75),
+        };
+        for (i, line) in art.iter().enumerate() {
+            draw_sprite_line(buf, water, deco.x, top + i as u16, line, color, 1.0);
+        }
+    }
+
+    for plant in &app.seabed.plants {
+        let (r, g, b) = if plant.kind == PlantKind::Coral {
+            theme.coral
+        } else {
+            theme.kelp
+        };
+        for h in 0..plant.height {
+            let y = app.seabed.floor(plant.x) - 1 - h;
+            let (center, row) = plant.row(h, app.tick);
+            let start = center - row.chars().count() as u16 / 2;
+            let strength = 0.48 + 0.52 * h as f32 / (plant.height - 1) as f32;
+            for (x, ch) in (start..water.width).zip(row.chars()) {
+                if ch != ' ' && y < app.seabed.floor(x) {
+                    let cell = &mut buf[(water.x + x, water.y + y)];
+                    cell.set_fg(blend(cell.bg, Color::Rgb(r, g, b), strength)).set_char(ch);
+                }
+            }
+        }
+    }
+}
+
+// All current sprite glyphs occupy one cell. Padding must leave earlier layers intact.
+fn draw_sprite_line(buf: &mut Buffer, water: Rect, x: u16, y: u16, line: &str, color: Color, opacity: f32) {
+    for (x, ch) in (x..water.width).zip(line.chars()) {
+        if ch != ' ' {
+            let cell = &mut buf[(water.x + x, water.y + y)];
+            cell.set_fg(blend(cell.bg, color, opacity)).set_char(ch);
+        }
+    }
+}
+
+fn blend(bg: Color, fg: Color, t: f32) -> Color {
+    match (bg, fg) {
+        (Color::Rgb(r, g, b), Color::Rgb(x, y, z)) => Color::Rgb(lerp(r, x, t), lerp(g, y, t), lerp(b, z, t)),
+        _ => fg,
     }
 }
 
@@ -342,10 +344,9 @@ fn light_ray_intensity(x: u16, y: u16, tick: u64) -> f32 {
     let t = tick as f32 * 0.02;
     let xf = x as f32;
     let yf = y as f32;
-    // Diagonal bands that slowly drift
-    let v = ((xf - yf * 1.5) * 0.12 + t).sin();
-    // Only show the bright peaks
-    (v * 0.5 + 0.5).powf(3.0)
+    let broad = ((xf - yf * 1.35) * 0.12 + t).sin() * 0.5 + 0.5;
+    let narrow = ((xf - yf * 1.12) * 0.37 - t * 0.6).cos() * 0.5 + 0.5;
+    broad.powi(3) * 0.72 + narrow.powi(5) * 0.28
 }
 
 /// Compute a caustic-like brightness value (0.0–1.0) for a given x position
@@ -427,5 +428,51 @@ mod tests {
         assert_eq!(row.chars().nth(36), Some(':'));
         app.cycle_view();
         assert_eq!(app.fit_scene(40, 12).view, View::Immersive);
+    }
+
+    #[test]
+    fn fixed_reef_preserves_fish_eyes_and_transparent_padding() {
+        use crate::app::Plankton;
+        use crate::bubble::Bubble;
+        use crate::fish::Direction;
+
+        for (width, height) in [(80, 24), (160, 48)] {
+            let mut app = App::new(width, height);
+            app.hud = false;
+            let w = app.fit_scene(width, height).water;
+            app.tick = 81;
+            app.paused = true;
+            app.fish.truncate(1);
+            let fish = &mut app.fish[0];
+            fish.x = 10.0;
+            fish.y = 3.0;
+            fish.species_idx = 4; // Right-facing angelfish with padding above its tail.
+            fish.anim_tick = 0;
+            fish.direction = Direction::Right;
+            fish.color = Color::Rgb(255, 215, 0);
+            fish.depth = 0;
+            app.plankton = vec![Plankton {
+                x: 11.0,
+                y: 4.0,
+                vx: 0.0,
+                vy: 0.0,
+                ch: '·',
+            }];
+            app.bubbles = vec![Bubble::from_fish(11.0, 4.0), Bubble::from_fish(10.0, 3.0)];
+            for theme in [4, 1, 3] {
+                app.theme_idx = theme;
+                let frame = draw(&mut app, width, height);
+                let eye = &frame[(w.x + 11, w.y + 4)];
+                assert_eq!(eye.symbol(), "°");
+                assert_eq!(eye.fg, blend(eye.bg, app.fish[0].color, 0.55));
+                assert_eq!(frame[(w.x + 10, w.y + 3)].symbol(), ".");
+                for plant in &app.seabed.plants {
+                    let root = (w.x + plant.x, w.y + app.seabed.floor(plant.x) - 1);
+                    assert_eq!(frame[root].symbol(), "│");
+                }
+                app.update();
+                assert_eq!(frame, draw(&mut app, width, height));
+            }
+        }
     }
 }

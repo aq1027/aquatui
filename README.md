@@ -14,9 +14,10 @@ A relaxing virtual aquarium for your terminal — or your browser. Watch fish sw
 
 - 7 species of fish with unique ASCII art animations (tiny, standard, fancy, puffer, angelfish, jellyfish, crab)
 - Food-seeking AI — fish chase food when you drop it
-- Animated seaweed, coral, and decorations (castle, rocks, treasure chest)
+- Swaying kelp gardens, branching coral and distant silhouettes around an open swimming lane
+- Rolling sand banks with a castle, rocks and treasure chest
 - Rising bubbles with pop splashes at the surface
-- Drifting plankton and caustic light rays on the sand
+- Drifting plankton, shifting rays of light and rippling highlights on the sand
 - 5 color themes: Sunlit, Midnight, Tropical, Kelp Forest, Coral Reef
 - Built-in clock (12h/24h toggle)
 - Runs in the terminal **or** the browser from the same codebase
